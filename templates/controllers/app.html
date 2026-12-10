@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Presenter - Central Unificada</title>
+    <link rel="stylesheet" href="/presenter-static/css/app.css">
+</head>
+
+<body>
+    <input type="hidden" name="basic-auth-token" id="basic-auth-token" value="{{BASIC_AUTH_TOKEN}}">
+
+    <!-- Top Persistent Navigation Bar -->
+    <header class="app-navbar">
+        <a href="/" class="navbar-brand" id="navbar-home-link" title="Voltar ao início">
+            <span>🎛️</span>
+            <h1>Presenter</h1>
+        </a>
+
+        <nav class="navbar-tabs" aria-label="Navegação principal">
+            <button type="button" class="navbar-tab active" data-tab="songs" id="nav-tab-songs">
+                🎵 Músicas e Texto
+            </button>
+            <button type="button" class="navbar-tab" data-tab="bible" id="nav-tab-bible">
+                📖 Bíblia
+            </button>
+            <button type="button" class="navbar-tab" data-tab="media" id="nav-tab-media">
+                🎬 Imagens e Vídeos
+            </button>
+        </nav>
+
+        <div class="navbar-actions">
+            <div class="live-status-pill" id="live-status-pill" title="Conteúdo atual no telão">
+                <span class="live-dot"></span>
+                <span class="live-status-text" id="live-status-text">Telão Livre</span>
+            </div>
+
+            <button type="button" id="chat-trigger" class="chat-trigger" aria-label="Abrir chat" aria-haspopup="dialog" aria-controls="chat-dialog" title="Chat da equipe">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"></path>
+                    <path d="M10 21h4"></path>
+                </svg>
+                <span id="chat-unread" class="chat-unread" aria-live="polite" hidden>0</span>
+            </button>
+
+            <a href="/live" target="_blank" class="nav-link" id="navbar-live-link">📺 Telão</a>
+            <button type="button" id="global-clear-main" class="btn btn-danger">⏹ Limpar Telão</button>
+        </div>
+    </header>
+
+    <main class="app-workspace">
+        <!-- ================================================================
+             TAB 1: MÚSICAS E TEXTO
+             ================================================================ -->
+        <section id="tab-view-songs" class="tab-view active" aria-labelledby="nav-tab-songs">
+            <div class="songs-mobile-switcher">
+                <button type="button" class="btn btn-primary" id="mobile-pane-controls">🎛️ Controles</button>
+                <button type="button" class="btn btn-secondary" id="mobile-pane-blocks">📄 Blocos</button>
+            </div>
+
+            <div class="songs-split" id="songs-split" data-mobile-pane="controls">
+                <!-- Left Column: Controls & Editor -->
+                <div class="songs-controls-col">
+                    <div class="card">
+                        <div class="card-title">Trigger texto</div>
+                        <div class="songs-triggers-list" id="text-triggers"></div>
+                    </div>
+
+                    <div class="songs-row-2">
+                        <div class="card">
+                            <div class="card-title">Exibição</div>
+                            <div class="btn-row">
+                                <button type="button" class="btn btn-danger btn-sm" id="clear-screen">Limpar tela</button>
+                                <button type="button" class="btn btn-secondary btn-sm" id="clear-text-input">Apagar texto</button>
+                                <label class="checkbox-label" for="toggle-video">
+                                    <input type="checkbox" name="toggle-video" id="toggle-video" checked>
+                                    <span>Exibir vídeo</span>
+                                </label>
+                            </div>
+                        </div>
+
+                        <div class="card">
+                            <div class="card-title">Regressivos</div>
+                            <div class="btn-row">
+                                <button type="button" class="btn btn-primary btn-sm" id="trigger-timer-1930">Até 19:30</button>
+                                <button type="button" class="btn btn-primary btn-sm" id="trigger-timer-1800">Até 18:00</button>
+                                <button type="button" class="btn btn-secondary btn-sm" id="clear-regressive">Limpar</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="card">
+                        <div class="card-header-row">
+                            <div class="card-title">Selecionar texto</div>
+                            <div class="btn-row">
+                                <button type="button" class="btn btn-secondary btn-sm" id="carregar-lista-musicas">🔄 Atualizar lista</button>
+                                <button type="button" class="btn btn-primary btn-sm" id="open-modal-procurar">🔍 Procurar músicas</button>
+                            </div>
+                        </div>
+                        <select class="select-control" name="select-text" id="select-text-options" style="margin-bottom: 10px;"></select>
+                        <div class="btn-row">
+                            <button type="button" class="btn btn-primary btn-sm" id="carregar-blocos">Carregar blocos</button>
+                            <button type="button" class="btn btn-secondary btn-sm" id="carregar-texto">Carregar texto</button>
+                            <button type="button" class="btn btn-secondary btn-sm" id="carregar-texto-para-todos">Carregar texto para todos</button>
+                            <button type="button" class="btn btn-danger-soft btn-sm" id="remover-texto">Remover da lista</button>
+                        </div>
+                    </div>
+
+                    <div class="card songs-editor-card">
+                        <div class="card-title">Editor de texto</div>
+                        <p class="formatting-hint">
+                            Formatação: <code>*negrito*</code> &nbsp; <code>~itálico~</code> &nbsp; <code>$[cor]texto$</code>
+                        </p>
+                        <textarea class="textarea-control" name="text-to-show" id="text-to-show" placeholder="Cole ou digite a letra ou aviso aqui..."></textarea>
+                        <div class="btn-row">
+                            <button type="button" class="btn btn-success btn-sm" id="process-text">Criar blocos</button>
+                            <button type="button" class="btn btn-primary btn-sm" id="save-text">Salvar texto</button>
+                            <button type="button" class="btn btn-secondary btn-sm" id="set-aux-text">Exibir auxiliar</button>
+                            <button type="button" class="btn btn-secondary btn-sm" id="clean-aux-text">Limpar auxiliar</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Right Column: Clickable Blocks -->
+                <div class="songs-blocks-col">
+                    <div class="blocks-col-header">
+                        <h2>Blocos para Exibição</h2>
+                        <span class="blocks-col-hint">Clique em um bloco ou navegue com ↑ ↓</span>
+                    </div>
+                    <div class="blocos-scroll" id="blocos">
+                        <div class="empty-blocks">Selecione uma música ou crie blocos no editor ao lado.</div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ================================================================
+             TAB 2: BÍBLIA
+             ================================================================ -->
+        <section id="tab-view-bible" class="tab-view" aria-labelledby="nav-tab-bible">
+            <div class="bible-workspace">
+                <div class="card bible-selector-card">
+                    <div class="bible-selector-fields">
+                        <div class="bible-field">
+                            <label for="livro-busca">Livro</label>
+                            <input type="text" class="input-control" name="livro-busca" id="livro-busca" list="livros-biblia" autocomplete="off" placeholder="Digite para buscar">
+                            <datalist id="livros-biblia"></datalist>
+                            <select name="livro" id="livro" hidden></select>
+                        </div>
+                        <div class="bible-field">
+                            <label for="capitulo">Capítulo</label>
+                            <select class="select-control" name="capitulo" id="capitulo"></select>
+                        </div>
+                    </div>
+                    <h2 class="bible-chapter-heading" id="livro-capitulo">Gênesis 1</h2>
+                </div>
+
+                <div class="bible-verses-list" id="bible-verses-list"></div>
+            </div>
+
+            <div class="bible-floating-bar">
+                <button type="button" class="btn btn-primary" id="anterior-versiculo" disabled>« Anterior</button>
+                <button type="button" class="btn btn-primary" id="proximo-versiculo" disabled>Próximo »</button>
+                <button type="button" class="btn btn-danger" id="bible-limpar-tela">⏹ Limpar tela</button>
+            </div>
+        </section>
+
+        <!-- ================================================================
+             TAB 3: IMAGENS E VÍDEOS
+             ================================================================ -->
+        <section id="tab-view-media" class="tab-view" aria-labelledby="nav-tab-media">
+            <div class="media-workspace">
+                <!-- Staging / Selection Panel -->
+                <section class="selection-panel" id="selection-panel">
+                    <div class="selection-info-group">
+                        <div class="selection-title-row">
+                            <span class="selection-heading">Mídia Selecionada:</span>
+                            <span class="status-badge idle" id="selection-badge">Nenhuma</span>
+                        </div>
+                        <div class="selection-display" id="selection-display">
+                            <span class="selection-hint">Clique em um card abaixo para selecionar uma imagem ou vídeo.</span>
+                        </div>
+                    </div>
+                    <div class="selection-actions" id="selection-actions">
+                        <button type="button" id="btn-go-live" class="btn btn-primary" disabled>▶ Exibir no Telão</button>
+                        <button type="button" id="btn-clear-selection" class="btn btn-secondary" style="display: none;">Desmarcar</button>
+                    </div>
+                </section>
+
+                <!-- Video Playback Controller -->
+                <section class="video-control-panel" id="video-control-panel">
+                    <div class="video-panel-header">
+                        <div class="video-panel-title">
+                            <span>Controle do Telão (No Ar)</span>
+                            <span class="status-badge idle" id="video-status-badge">Parado</span>
+                        </div>
+                        <div class="current-video-display" id="current-video-display">
+                            <span>Nenhum vídeo em exibição no momento.</span>
+                        </div>
+                    </div>
+
+                    <div class="video-timer-row" id="video-timer-row" style="display: none;">
+                        <div class="video-timer-display">
+                            <div class="video-timer-elapsed-group">
+                                <span>⏱️</span>
+                                <span id="ctrl-video-current">00:00</span>
+                                <span>/</span>
+                                <span id="ctrl-video-duration">00:00</span>
+                            </div>
+                            <div class="video-timer-remaining-group">
+                                <span>Faltam:</span>
+                                <strong id="ctrl-video-remaining" class="video-timer-remaining-value">00:00</strong>
+                            </div>
+                        </div>
+                        <div class="video-timer-track">
+                            <div class="video-timer-progress" id="ctrl-video-progress"></div>
+                        </div>
+                    </div>
+
+                    <div class="video-controls-row">
+                        <button type="button" id="btn-video-play" class="btn btn-success" disabled>▶ Reproduzir</button>
+                        <button type="button" id="btn-video-pause" class="btn btn-warning" disabled>⏸ Pausar</button>
+                        <button type="button" id="btn-video-rewind" class="btn btn-secondary" disabled>⏪ Voltar -10s</button>
+                        <button type="button" id="btn-video-forward" class="btn btn-primary" disabled>⏩ Avançar +10s</button>
+                        <button type="button" id="btn-video-restart" class="btn btn-secondary" disabled>⏮ Do Início</button>
+                        <button type="button" id="btn-video-stop" class="btn btn-danger" disabled>⏹ Parar Vídeo</button>
+                    </div>
+                </section>
+
+                <!-- Tools Alert (hidden unless missing) -->
+                <div class="tools-alert" id="tools-missing-alert" style="display: none;">
+                    <div>⚠️</div>
+                    <div>
+                        <strong>Ferramentas de Download Não Encontradas no Servidor</strong>
+                        <p id="tools-missing-message">Para baixar vídeos da web, é necessário ter <code>yt-dlp</code> e <code>ffmpeg</code> instalados no servidor.</p>
+                        <div class="tools-alert-action">Execute no servidor: <code>sudo ./install-video-tools.sh</code></div>
+                    </div>
+                </div>
+
+                <!-- Download + Upload Row -->
+                <div class="media-ingest-row">
+                    <div class="url-download-card">
+                        <span class="url-download-title">📥 Baixar Vídeo da Web (YouTube / Instagram / Web)</span>
+                        <span class="url-download-subtitle">Cole o link do vídeo para baixar em MP4</span>
+                        <form class="url-download-form" id="url-download-form">
+                            <input type="url" class="input-control" id="url-download-input" placeholder="https://www.youtube.com/watch?v=..." required>
+                            <button type="submit" id="btn-submit-download" class="btn btn-primary">
+                                <span id="btn-download-icon">📥</span>
+                                <span id="btn-download-label">Baixar Vídeo</span>
+                            </button>
+                        </form>
+                        <div class="download-progress-box" id="download-progress-box" style="display: none;">
+                            <div class="download-progress-header">
+                                <span id="download-progress-status">Baixando vídeo...</span>
+                                <span id="download-progress-percent">0%</span>
+                            </div>
+                            <div class="download-progress-track">
+                                <div class="download-progress-fill" id="download-progress-fill"></div>
+                            </div>
+                        </div>
+                        <div class="download-status-text" id="download-status-text"></div>
+                    </div>
+
+                    <div class="drop-zone" id="drop-zone">
+                        <div class="drop-zone-icon">📁</div>
+                        <div class="drop-zone-text" id="drop-zone-text">Clique ou arraste imagens e vídeos aqui</div>
+                        <div class="drop-zone-hint">Imagens até 10MB • Vídeos (MP4, WebM, MOV, OGG) até 500MB</div>
+                        <input type="file" id="file-input" multiple accept="image/*,video/*,.mp4,.webm,.ogg,.ogv,.mov,.m4v">
+                    </div>
+                </div>
+
+                <!-- Gallery Toolbar -->
+                <div class="gallery-toolbar">
+                    <div class="tabs-group">
+                        <button type="button" class="tab-btn active" data-filter="all" id="tab-all">Todas as Mídias</button>
+                        <button type="button" class="tab-btn" data-filter="images" id="tab-images">Imagens</button>
+                        <button type="button" class="tab-btn" data-filter="videos" id="tab-videos">Vídeos</button>
+                    </div>
+                    <div class="search-box">
+                        <input type="text" class="input-control" id="search-input" placeholder="Filtrar por nome...">
+                    </div>
+                </div>
+
+                <!-- Media Cards Gallery -->
+                <div id="gallery">
+                    <div class="empty-gallery">Carregando mídias...</div>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <!-- Search Songs Modal -->
+    <div id="modal-search-songs" class="app-modal-backdrop" hidden>
+        <div class="app-modal-card" role="dialog" aria-modal="true" aria-labelledby="search-songs-title">
+            <div class="app-modal-header">
+                <h2 id="search-songs-title">Procurar músicas</h2>
+                <button type="button" class="btn btn-secondary btn-sm" id="close-modal-procurar">Fechar</button>
+            </div>
+            <div class="app-modal-body">
+                <div class="btn-row">
+                    <select class="select-control" name="folder-options" id="folder-options" style="flex: 1;"></select>
+                    <button type="button" class="btn btn-primary" id="carregar-lista-pasta">Listar músicas</button>
+                </div>
+                <input type="search" class="input-control" id="buscar-musicas" placeholder="Buscar no acervo (nome da música ou artista)..." autocomplete="off">
+                <div class="modal-table-wrap">
+                    <table class="songs-table">
+                        <thead>
+                            <tr>
+                                <th colspan="2">Músicas</th>
+                            </tr>
+                        </thead>
+                        <tbody id="tabela-lista-musicas">
+                            <tr>
+                                <td colspan="2">Nenhuma música encontrada</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Team Chat Dialogs (compatible with static/js/songs/chat.js) -->
+    <dialog id="chat-name-dialog" class="chat-name-dialog" aria-labelledby="chat-name-title">
+        <h2 id="chat-name-title">Como podemos identificar você?</h2>
+        <p style="font-size: 13px; color: var(--text-secondary); margin-top: 4px;">Seu nome será salvo neste navegador para as próximas visitas.</p>
+        <form id="chat-name-form" class="chat-name-form">
+            <label for="chat-name-input" style="font-size: 13px;">Nome no chat</label>
+            <input id="chat-name-input" type="text" maxlength="40" autocomplete="name" required>
+            <div class="chat-name-actions">
+                <button type="button" id="chat-name-cancel" class="btn btn-secondary btn-sm">Agora não</button>
+                <button type="submit" class="btn btn-primary btn-sm">Continuar</button>
+            </div>
+        </form>
+    </dialog>
+
+    <dialog id="chat-dialog" class="chat-dialog" aria-labelledby="chat-title">
+        <div class="chat-header">
+            <div>
+                <h2 id="chat-title" style="font-size: 16px;">Chat da equipe</h2>
+                <p id="chat-status" class="chat-status" data-state="connecting" role="status">Conectando...</p>
+            </div>
+            <button type="button" id="chat-close" class="chat-close" aria-label="Fechar chat">&times;</button>
+        </div>
+        <ol id="chat-messages" class="chat-messages" role="log" aria-live="polite" aria-relevant="additions"></ol>
+        <form id="chat-form" class="chat-form">
+            <label for="chat-input" class="visually-hidden">Mensagem</label>
+            <input id="chat-input" name="message" type="text" maxlength="500" autocomplete="off" placeholder="Escreva uma mensagem..." required>
+            <button type="submit" class="btn btn-primary btn-sm">Enviar</button>
+        </form>
+    </dialog>
+
+    <div id="toast"></div>
+
+    <script type="module" src="/presenter-static/js/app/app.js"></script>
+</body>
+
+</html>
