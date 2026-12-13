@@ -29,6 +29,7 @@ type App struct {
 	Config    Config
 	Providers *providers.Store
 	Chat      *ChatHub
+	LiveState *LiveStateStore
 }
 
 func buildScheme(secure bool) string {
@@ -91,6 +92,7 @@ func NewApp(cfg Config) *App {
 		Config:    cfg,
 		Providers: providers.NewStore(),
 		Chat:      NewChatHub(),
+		LiveState: NewLiveStateStore(),
 	}
 }
 

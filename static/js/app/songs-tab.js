@@ -3,7 +3,10 @@ import {
     setAuxContent,
     saveMedia,
     moveMedia,
-    sendCommand,
+    fetchLiveState,
+    setBgVideoState,
+    startRegressiveTimer,
+    clearRegressiveTimer,
     fetchSongs,
     fetchSongContent,
     fetchSongFolders,
@@ -310,16 +313,20 @@ export function initSongsTab({ showToast, isTabActive, onContentChanged, onClear
         renderSongSearchTable(matches);
     }
 
-    function triggerTimer(horas, minutos) {
+    async function triggerTimer(horas, minutos) {
         const now = new Date();
         const target = new Date(now.getFullYear(), now.getMonth(), now.getDate(), horas, minutos, 0);
         const diff = Math.round((target.getTime() - now.getTime()) / 1000);
-        if (diff < 0) {
+        if (diff <= 0) {
             showToast(`Horário ${horas}:${String(minutos).padStart(2, '0')} já passou hoje.`);
             return;
         }
-        sendCommand({ contentId: `cronometro-${Date.now()}`, content: `regressivo ${diff}` });
-        showToast(`⏱ Regressivo até ${horas}:${String(minutos).padStart(2, '0')} iniciado.`);
+        try {
+            await startRegressiveTimer(diff);
+            showToast(`⏱ Regressivo até ${horas}:${String(minutos).padStart(2, '0')} iniciado.`);
+        } catch {
+            showToast('Erro ao iniciar cronômetro.');
+        }
     }
 
     // Event bindings
@@ -342,18 +349,39 @@ export function initSongsTab({ showToast, isTabActive, onContentChanged, onClear
         textInput.value = '';
     });
 
-    document.getElementById('toggle-video').addEventListener('change', (e) => {
-        sendCommand({
-            contentId: `toggleVideo-${Date.now()}`,
-            content: e.target.checked ? 'on' : 'off'
-        });
+    let isUpdatingBgVideo = false;
+    const toggleVideoCheckbox = document.getElementById('toggle-video');
+
+    function syncLiveState(liveState) {
+        if (!liveState || isUpdatingBgVideo || !toggleVideoCheckbox) return;
+        if (typeof liveState.bgVideoEnabled === 'boolean') {
+            toggleVideoCheckbox.checked = liveState.bgVideoEnabled;
+        }
+    }
+
+    toggleVideoCheckbox.addEventListener('change', async (e) => {
+        const enabled = e.target.checked;
+        isUpdatingBgVideo = true;
+        try {
+            const state = await setBgVideoState(enabled);
+            toggleVideoCheckbox.checked = Boolean(state.bgVideoEnabled);
+        } catch {
+            toggleVideoCheckbox.checked = !enabled;
+            showToast('Erro ao atualizar exibição do vídeo de fundo.');
+        } finally {
+            isUpdatingBgVideo = false;
+        }
     });
 
     document.getElementById('trigger-timer-1930').addEventListener('click', () => triggerTimer(19, 30));
     document.getElementById('trigger-timer-1800').addEventListener('click', () => triggerTimer(18, 0));
-    document.getElementById('clear-regressive').addEventListener('click', () => {
-        sendCommand({ contentId: `limparCronometro-${Date.now()}` });
-        showToast('Regressivo limpo.');
+    document.getElementById('clear-regressive').addEventListener('click', async () => {
+        try {
+            await clearRegressiveTimer();
+            showToast('Regressivo limpo.');
+        } catch {
+            showToast('Erro ao limpar cronômetro.');
+        }
     });
 
     document.getElementById('carregar-lista-musicas').addEventListener('click', async () => {
@@ -478,8 +506,10 @@ export function initSongsTab({ showToast, isTabActive, onContentChanged, onClear
     }
     getSongList();
     getSongFolders();
+    fetchLiveState().then(syncLiveState).catch(() => {});
 
     return {
-        clearSelection: removeBlockSelectedClass
+        clearSelection: removeBlockSelectedClass,
+        syncLiveState
     };
 }

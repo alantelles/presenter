@@ -8,6 +8,7 @@ import (
 	"presenter/providers"
 	"presenter/storage"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 )
@@ -39,6 +40,9 @@ func (a *App) setMediaProviderContent(c *gin.Context) {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		}
 		return
+	}
+	if providerId == "command" && a.LiveState != nil {
+		a.LiveState.ApplyCommand(newContent.ContentID, newContent.Content, time.Now())
 	}
 	response := returnBody{
 		Status:     http.StatusCreated,

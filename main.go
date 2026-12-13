@@ -95,7 +95,7 @@ func main() {
 	gin.SetMode(gin.ReleaseMode)
 	router := gin.New()
 	router.Use(
-		gin.LoggerWithWriter(gin.DefaultWriter, "/api/content"),
+		gin.LoggerWithWriter(gin.DefaultWriter, "/api/content", "/api/live/state"),
 		gin.Recovery(),
 		CORSMiddleware,
 	)
@@ -106,6 +106,7 @@ func main() {
 	registerVideoRoutes(router, app)
 	registerProviderRoutes(router, app)
 	registerChatRoutes(router, app)
+	registerLiveStateRoutes(router, app)
 	registerViewRoutes(router, app)
 	registerMiscRoutes(router)
 	registerLyricsRoutes(router)

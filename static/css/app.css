@@ -351,6 +351,7 @@ body {
     gap: 14px;
     overflow-y: auto;
     padding-right: 4px;
+    padding-bottom: 16px;
 }
 
 .songs-triggers-list {
@@ -422,8 +423,7 @@ body {
 .songs-editor-card {
     display: flex;
     flex-direction: column;
-    flex: 1;
-    min-height: 220px;
+    flex: 1 0 auto;
 }
 
 .formatting-hint {
@@ -1460,12 +1460,38 @@ body {
 
     .navbar-tab {
         justify-content: center;
-        padding: 10px 4px;
-        font-size: 12px;
+        min-height: 48px;
+        padding: 10px 6px;
+        font-size: 13px;
+        white-space: normal;
+        text-align: center;
+        line-height: 1.2;
+    }
+
+    .navbar-actions .nav-link,
+    .navbar-actions .btn {
+        min-height: 44px;
+        padding: 10px 12px;
+        font-size: 13px;
+    }
+
+    .chat-trigger {
+        width: 44px;
+        height: 44px;
     }
 
     .live-status-pill {
         display: none;
+    }
+
+    .btn,
+    .btn-sm {
+        min-height: 48px;
+        padding: 12px 10px;
+        font-size: 14px;
+        white-space: normal;
+        text-align: center;
+        line-height: 1.25;
     }
 
     .songs-mobile-switcher {
@@ -1475,10 +1501,26 @@ body {
         padding: 10px 12px 0;
     }
 
+    .songs-mobile-switcher .btn {
+        width: 100%;
+        min-height: 50px;
+        font-size: 15px;
+    }
+
     .songs-split {
         grid-template-columns: 1fr;
         height: auto;
         padding: 12px;
+    }
+
+    .songs-controls-col {
+        overflow-y: visible;
+        padding-right: 0;
+        padding-bottom: 16px;
+    }
+
+    .songs-editor-card {
+        flex: none;
     }
 
     .songs-split[data-mobile-pane="controls"] .songs-blocks-col {
@@ -1489,14 +1531,70 @@ body {
         display: none;
     }
 
+    .songs-triggers-list {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+    }
+
+    .text-trigger-button {
+        width: 100%;
+        min-height: 52px;
+        padding: 12px 10px;
+        font-size: 14px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        text-align: center;
+        white-space: normal;
+        line-height: 1.25;
+    }
+
+    .text-trigger-button:last-child:nth-child(odd) {
+        grid-column: 1 / -1;
+    }
+
+    .songs-controls-col .card-header-row {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 10px;
+    }
+
+    .songs-controls-col .btn-row {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+        width: 100%;
+    }
+
+    .songs-controls-col .btn-row .btn {
+        width: 100%;
+    }
+
+    .songs-controls-col .btn-row > *:last-child:nth-child(odd) {
+        grid-column: 1 / -1;
+        justify-content: center;
+    }
+
+    .songs-controls-col .checkbox-label {
+        min-height: 44px;
+        padding: 8px 12px;
+        background: var(--bg-body);
+        border: 1px solid var(--border-color);
+        border-radius: var(--radius-sm);
+    }
+
     .songs-row-2,
     .media-ingest-row {
         grid-template-columns: 1fr;
     }
 
-    .bible-workspace,
+    .bible-workspace {
+        padding: 12px 12px 145px;
+    }
+
     .media-workspace {
-        padding: 12px 12px 84px;
+        padding: 12px 12px 32px;
     }
 
     .bible-field #livro-busca {
@@ -1507,16 +1605,80 @@ body {
         left: 12px;
         right: 12px;
         bottom: 12px;
-        justify-content: space-between;
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+    }
+
+    .bible-floating-bar .btn {
+        width: 100%;
+        min-height: 50px;
+    }
+
+    .bible-floating-bar #bible-limpar-tela {
+        grid-column: 1 / -1;
+    }
+
+    .selection-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        width: 100%;
+    }
+
+    .selection-actions .btn {
+        flex: 1 1 calc(50% - 4px);
+        min-height: 50px;
     }
 
     .video-controls-row {
         display: grid;
         grid-template-columns: 1fr 1fr;
+        gap: 8px;
+    }
+
+    .video-controls-row .btn {
+        width: 100%;
+        min-height: 50px;
+    }
+
+    .url-download-form {
+        flex-direction: column;
+    }
+
+    .url-download-form .btn {
+        width: 100%;
+    }
+
+    .gallery-toolbar {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .tabs-group {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        width: 100%;
+    }
+
+    .tab-btn {
+        min-height: 44px;
+        padding: 10px 4px;
+        text-align: center;
+    }
+
+    .search-box {
+        width: 100%;
+        min-width: unset;
     }
 
     #gallery {
         grid-template-columns: repeat(2, 1fr);
         gap: 10px;
+    }
+
+    .media-actions .btn,
+    .btn-card-delete {
+        min-height: 44px;
     }
 }

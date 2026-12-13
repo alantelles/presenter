@@ -102,6 +102,26 @@ func TestRegisterProviderRoutes(t *testing.T) {
 	}
 }
 
+func TestRegisterLiveStateRoutes(t *testing.T) {
+	withTempWorkDir(t)
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	registerLiveStateRoutes(router, NewApp(Config{}))
+
+	want := []struct{ method, path string }{
+		{"GET", "/api/live/state"},
+		{"PUT", "/api/live/bg-video"},
+		{"PUT", "/api/live/timer"},
+		{"DELETE", "/api/live/timer"},
+	}
+	for _, r := range want {
+		assertRouteRegistered(t, router, r.method, r.path)
+	}
+	if got := len(router.Routes()); got != len(want) {
+		t.Errorf("got %d routes registered, want %d", got, len(want))
+	}
+}
+
 func TestRegisterViewRoutes(t *testing.T) {
 	withTempWorkDir(t)
 	gin.SetMode(gin.TestMode)

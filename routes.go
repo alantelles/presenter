@@ -53,6 +53,15 @@ func registerChatRoutes(router *gin.Engine, app *App) {
 	router.GET("/api/chat", app.chatWebSocket)
 }
 
+// registerLiveStateRoutes wires up shared live-panel state (background video
+// visibility and countdown timer).
+func registerLiveStateRoutes(router *gin.Engine, app *App) {
+	router.GET("/api/live/state", app.getLiveState)
+	router.PUT("/api/live/bg-video", app.AuthMiddleware, app.setBgVideoState)
+	router.PUT("/api/live/timer", app.AuthMiddleware, app.setTimerState)
+	router.DELETE("/api/live/timer", app.AuthMiddleware, app.clearTimerState)
+}
+
 // registerViewRoutes wires up the HTML pages: controller UIs, the home page
 // and the live presentation panel.
 func registerViewRoutes(router *gin.Engine, app *App) {

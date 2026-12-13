@@ -123,9 +123,13 @@ table {
         }
         .cronometro {
             position: absolute;
-            top: 10%;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
             text-align: center;
             font-size: 450px;
+        }
+        .cronometro.stroke {
             -webkit-text-stroke: 4px black;
         }
         .loaded {
@@ -234,7 +238,7 @@ table {
     <div class="container">
         <div class="bible-chapter"></div>
         <div class="presentation metablock" id="metablock"></div>
-        <div class="presentation cronometro" id='cronometro'></div>
+        <div class="presentation cronometro stroke" id='cronometro'></div>
         <div class="presentation auxblock" id='auxblock'></div>
         <div class="presentation stroke" id='liveblock'></div>
     </div>
@@ -245,10 +249,14 @@ table {
             return APP_BASE_PATH + path;
         }
         var lastCommandId = window.sessionStorage.getItem('lastCommandId') || undefined;
-        var lastChronoId = undefined;
         var lastMainText = '';
         var lastMainType = '';
         var lastAuxText = '';
+        var desiredBgVideoEnabled = true;
+        var mainHidesBgVideo = false;
+        var activeTimer = null;
+        var serverClockOffsetMs = 0;
+        var chronoRenderIntervalId = null;
         function processarConteudo(content) {
             // negrito
             let formatado = content.replaceAll(/\*[^*]+\*/g, match => {
@@ -319,7 +327,9 @@ table {
                 liveBlock.innerHTML = '';
                 const bibleChapter = document.querySelector('.bible-chapter');
                 if (bibleChapter) bibleChapter.textContent = '';
-                toggleVideo({content: 'off'});
+                mainHidesBgVideo = true;
+                syncBgVideoDisplay();
+                renderCronometro();
 
                 if (!data.content) {
                     if (liveVideo) {
@@ -368,7 +378,9 @@ table {
                     : '';
                 const bibleChapter = document.querySelector('.bible-chapter');
                 bibleChapter.textContent = '';
-                toggleVideo({content: data.content ? 'off' : 'on'});
+                mainHidesBgVideo = Boolean(data.content);
+                syncBgVideoDisplay();
+                renderCronometro();
                 return;
             }
 
@@ -383,13 +395,15 @@ table {
             metaBlock.innerHTML = processarConteudo(metaContent);
             if (data.contentId && data.contentId.startsWith('bible ')) {
                 processBibleData(data.contentId);
-                toggleVideo({content: 'off'}); // Desliga o vídeo se for um capítulo da Bíblia
+                mainHidesBgVideo = true; // Desliga o vídeo se for um capítulo da Bíblia
             } else {
                 // Se não for um capítulo da Bíblia, remove o capítulo
                 const bibleChapter = document.querySelector('.bible-chapter');
                 bibleChapter.textContent = '';
-                toggleVideo({content: 'on'}); // Liga o vídeo para outros conteúdos
+                mainHidesBgVideo = false;
             }
+            syncBgVideoDisplay();
+            renderCronometro();
         }
         function processAuxProviderData(data) {
             if (!data) {
@@ -403,60 +417,108 @@ table {
             lastAuxText = data.content;
             auxBlock.innerHTML = data.content.replaceAll('\n', '<br>');
         }
-        function toggleVideo(data) {
+        function syncBgVideoDisplay() {
             const bgVideo = document.getElementById('bgvideo');
             const liveBlock = document.getElementById('liveblock');
-            if (data.content === 'on') {
-                bgVideo.style.display = 'block';
-                liveBlock.classList.add('stroke');
+            const chronoBlock = document.getElementById('cronometro');
+            const shouldShow = desiredBgVideoEnabled && !mainHidesBgVideo;
+            if (bgVideo) {
+                bgVideo.style.display = shouldShow ? 'block' : 'none';
+            }
+            if (!isShowClockMode()) {
+                if (liveBlock) {
+                    liveBlock.classList.toggle('stroke', shouldShow);
+                }
+                if (chronoBlock) {
+                    chronoBlock.classList.toggle('stroke', shouldShow);
+                }
+            }
+        }
+        function toggleVideo(data) {
+            desiredBgVideoEnabled = Boolean(data && data.content === 'on');
+            syncBgVideoDisplay();
+        }
+        function formatCountdown(totalSeconds) {
+            const safeSeconds = Math.max(0, totalSeconds);
+            const horas = Math.floor(safeSeconds / 3600);
+            const minutos = Math.floor((safeSeconds % 3600) / 60);
+            const segundosRestantes = safeSeconds % 60;
+            const horasShow = horas > 0 ? horas.toString().padStart(2, '0') + ':' : '';
+            return `${horasShow}${minutos.toString().padStart(2, '0')}:${segundosRestantes.toString().padStart(2, '0')}`;
+        }
+        function stopChronoInterval() {
+            if (chronoRenderIntervalId !== null) {
+                clearInterval(chronoRenderIntervalId);
+                chronoRenderIntervalId = null;
+            }
+        }
+        function renderCronometro() {
+            const chronoBlock = document.getElementById('cronometro');
+            if (!chronoBlock) return;
+            if (!activeTimer || !activeTimer.active || activeTimer.mode !== 'regressivo') {
+                chronoBlock.textContent = '';
+                stopChronoInterval();
                 return;
             }
-            liveBlock.classList.remove('stroke');
-            bgVideo.style.display = 'none';
-        }
-        function limparCronometro(data) {
-            try {
-                clearInterval(lastChronoId);
-            } catch (e) {
-                console.log('Erro ao limpar cronômetro: ', e);
+            const nowServerMs = Date.now() + serverClockOffsetMs;
+            const remainingMs = activeTimer.targetEpochMs - nowServerMs;
+            if (remainingMs <= 0) {
+                activeTimer = null;
+                chronoBlock.textContent = '';
+                stopChronoInterval();
+                return;
             }
-            const liveBlock = document.getElementById('cronometro');
-            liveBlock.textContent = '';
+            if (lastMainText) {
+                chronoBlock.textContent = '';
+                return;
+            }
+            const remainingSeconds = Math.ceil(remainingMs / 1000);
+            chronoBlock.textContent = formatCountdown(remainingSeconds);
+        }
+        function startChronoInterval() {
+            if (chronoRenderIntervalId === null) {
+                chronoRenderIntervalId = setInterval(renderCronometro, 250);
+            }
+            renderCronometro();
+        }
+        function limparCronometro() {
+            activeTimer = null;
+            stopChronoInterval();
+            const chronoBlock = document.getElementById('cronometro');
+            if (chronoBlock) chronoBlock.textContent = '';
         }
         function cronometro(data) {
-            try {
-                clearInterval(lastChronoId);
-            } catch (e) {
-                console.log('Erro ao limpar cronômetro: ', e);
+            if (!data || !data.content) return;
+            const params = data.content.split(' ').map(entry => entry.trim());
+            if (params[0] !== 'regressivo') return;
+            const segundos = parseInt(params[1], 10);
+            if (isNaN(segundos) || segundos <= 0) {
+                limparCronometro();
+                return;
             }
-            const params = data.content.split(' ')
-                .map(entry => entry.trim());
-            const regressivo = params[0] === 'regressivo';
-            let segundos = params[1];
-            const liveBlock = document.getElementById('cronometro');
-            lastChronoId = setInterval(() => {
-                if (lastMainText) {
-                    liveBlock.textContent = '';
-                }
-                if (regressivo) {
-                    const horas = Math.floor(segundos / 3600);
-                    const minutos = Math.floor((segundos % 3600) / 60);
-                    const segundosRestantes = segundos % 60;
-                    const horasShow = horas > 0 ? horas.toString().padStart(2, '0') + ':' : '';
-                    const timeString = `${horasShow}${minutos.toString().padStart(2, '0')}:${segundosRestantes.toString().padStart(2, '0')}`;
-                    if (!lastMainText) {
-                        liveBlock.textContent = timeString;
-                    }
-                    segundos--;
-                    if (segundos < 0) {
-                        clearInterval(lastChronoId);
-                        liveBlock.textContent = '';
-                        return;
-                    }
-                } else {
-                    segundos++;
-                }
-            }, 1000);
+            activeTimer = {
+                active: true,
+                mode: 'regressivo',
+                targetEpochMs: Date.now() + serverClockOffsetMs + segundos * 1000,
+                contentId: data.contentId || ''
+            };
+            startChronoInterval();
+        }
+        function processLiveState(liveState) {
+            if (!liveState) return;
+            if (typeof liveState.serverNowMs === 'number') {
+                serverClockOffsetMs = liveState.serverNowMs - Date.now();
+            }
+            if (typeof liveState.bgVideoEnabled === 'boolean') {
+                desiredBgVideoEnabled = liveState.bgVideoEnabled;
+                syncBgVideoDisplay();
+            }
+            if (liveState.timer && liveState.timer.active) {
+                activeTimer = liveState.timer;
+                startChronoInterval();
+            } else {
+                limparCronometro();
+            }
         }
         function videoPlay() {
             const v = document.getElementById('live-media-video');
@@ -512,9 +574,10 @@ table {
         }
 
         const commandHandlers = {
-            'cronometro': cronometro,
-            'limparCronometro': limparCronometro,
-            'toggleVideo': toggleVideo,
+            // toggleVideo, cronometro e limparCronometro são sincronizados via /api/live/state
+            'toggleVideo': () => {},
+            'cronometro': () => {},
+            'limparCronometro': () => {},
             'videoPlay': videoPlay,
             'playVideo': videoPlay,
             'videoPause': videoPause,
@@ -560,7 +623,8 @@ table {
             async function getProvidersData() {
                 const status = document.getElementById('status');         
                 status.classList.add('loading');
-                let data;      
+                let data;
+                let liveState;
                 try {
                     const streams = Array.from(new Set(
                         ['main', 'command']
@@ -571,21 +635,31 @@ table {
                     ));
                     const providerIds = streams.map(stream => `providerId=${stream}`).join('&');
                     const url = `/api/content?${providerIds}`;
-                    // Fetch data from the API
-                    const res = await fetch(withBasePath(url));
-                    if (!res.ok) {
-                        throw new Error(`HTTP error! status: ${res.status}`);
+                    const [contentRes, stateRes] = await Promise.all([
+                        fetch(withBasePath(url)),
+                        fetch(withBasePath('/api/live/state'))
+                    ]);
+                    if (!contentRes.ok) {
+                        throw new Error(`HTTP error! status: ${contentRes.status}`);
                     }
-                    // Parse the JSON response                
-                    data = await res.json();
+                    data = await contentRes.json();
+                    if (stateRes.ok) {
+                        liveState = await stateRes.json();
+                    }
                 } catch (e) {
                     console.log('Request failed: ', e);
                 }
                 status.classList.remove('loading');
-                processMainProviderData(data.main);
-                processCommandData(data.command);
-                processAuxProviderData(data.aux);
+                if (liveState) {
+                    processLiveState(liveState);
+                }
+                if (data) {
+                    processMainProviderData(data.main);
+                    processCommandData(data.command);
+                    processAuxProviderData(data.aux);
+                }
             }
+            getProvidersData();
             setInterval(getProvidersData, 1000);
 
             function showTime() {
@@ -641,6 +715,7 @@ table {
                 const liveBlock = document.getElementById('liveblock');
                 liveBlock.classList.remove('stroke');
                 liveBlock.style.backgroundColor = 'black';
+                document.getElementById('cronometro')?.classList.remove('stroke');
                 document.getElementById('metablock').style.display = 'block';
                 document.getElementById('auxblock').style.display = 'block';
                 document.getElementById('bgvideo').remove();

@@ -25,9 +25,24 @@ echo "[2/4] Instalando dependências do sistema (ffmpeg, wget, ca-certificates).
 apt-get install -y ffmpeg wget curl ca-certificates
 
 echo ""
-echo "[3/4] Baixando binário compilado independente do yt-dlp (yt-dlp_linux)..."
+echo "[3/4] Baixando binário compilado independente do yt-dlp..."
+ARCH=$(uname -m)
+case "$ARCH" in
+  x86_64|amd64)
+    YTDLP_BIN="yt-dlp_linux"
+    ;;
+  aarch64|arm64)
+    YTDLP_BIN="yt-dlp_linux_aarch64"
+    ;;
+  *)
+    echo "Erro: Arquitetura não suportada para binário standalone: $ARCH"
+    exit 1
+    ;;
+esac
+
+mkdir -p /usr/local/bin
 # Baixa o binário ELF oficial independente, que traz seu próprio runtime Python embutido
-wget -q --show-progress "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux" -O /usr/local/bin/yt-dlp
+wget -q --show-progress "https://github.com/yt-dlp/yt-dlp/releases/latest/download/${YTDLP_BIN}" -O /usr/local/bin/yt-dlp
 chmod a+rx /usr/local/bin/yt-dlp
 
 echo ""

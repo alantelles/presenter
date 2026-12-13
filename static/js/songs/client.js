@@ -45,6 +45,46 @@ export function sendCommand({ contentId, content }) {
     return commandRequest({ contentId, type: 'COMMAND', content });
 }
 
+export async function fetchLiveState() {
+    const res = await fetch(withBasePath('/api/live/state'));
+    if (!res.ok) {
+        throw new Error(`HTTP error! status: ${res.status}`);
+    }
+    return res.json();
+}
+
+export async function setBgVideoState(enabled) {
+    const res = await authorizedRequest('/api/live/bg-video', { enabled }, 'PUT');
+    if (!res.ok) {
+        throw new Error(`HTTP error! status: ${res.status}`);
+    }
+    return res.json();
+}
+
+export async function startRegressiveTimer(durationSeconds) {
+    const res = await authorizedRequest('/api/live/timer', {
+        mode: 'regressivo',
+        durationSeconds
+    }, 'PUT');
+    if (!res.ok) {
+        throw new Error(`HTTP error! status: ${res.status}`);
+    }
+    return res.json();
+}
+
+export async function clearRegressiveTimer() {
+    const res = await fetch(withBasePath('/api/live/timer'), {
+        headers: {
+            Authorization: getAuthHeader()
+        },
+        method: 'DELETE'
+    });
+    if (!res.ok) {
+        throw new Error(`HTTP error! status: ${res.status}`);
+    }
+    return res.json();
+}
+
 export async function fetchSongs() {
     const res = await fetch(withBasePath('/api/songs'));
     return res.json();

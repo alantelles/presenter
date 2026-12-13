@@ -1,0 +1,173 @@
+package main
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/gin-gonic/gin"
+)
+
+func newLiveStateTestRouter(t *testing.T) (*gin.Engine, *App) {
+	t.Helper()
+	withTempWorkDir(t)
+	gin.SetMode(gin.TestMode)
+	app := newTestApp()
+	router := gin.New()
+	registerLiveStateRoutes(router, app)
+	registerMediaRoutes(router, app)
+	return router, app
+}
+
+func TestLiveStateDefaultsToBgVideoEnabledAndNoTimer(t *testing.T) {
+	router, _ := newLiveStateTestRouter(t)
+
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/api/live/state", nil)
+	router.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d", w.Code, http.StatusOK)
+	}
+	var snap LiveStateSnapshot
+	if err := json.Unmarshal(w.Body.Bytes(), &snap); err != nil {
+		t.Fatalf("failed to decode response: %v", err)
+	}
+	if !snap.BgVideoEnabled {
+		t.Errorf("BgVideoEnabled = false, want true by default")
+	}
+	if snap.Timer != nil {
+		t.Errorf("Timer = %+v, want nil by default", snap.Timer)
+	}
+	if snap.ServerNowMs <= 0 {
+		t.Errorf("ServerNowMs = %d, want positive timestamp", snap.ServerNowMs)
+	}
+}
+
+func TestSetBgVideoRequiresAuthAndPersistsState(t *testing.T) {
+	router, app := newLiveStateTestRouter(t)
+
+	unauthW := httptest.NewRecorder()
+	unauthReq := httptest.NewRequest(http.MethodPut, "/api/live/bg-video", strings.NewReader(`{"enabled":false}`))
+	router.ServeHTTP(unauthW, unauthReq)
+	if unauthW.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated status = %d, want %d", unauthW.Code, http.StatusUnauthorized)
+	}
+
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPut, "/api/live/bg-video", strings.NewReader(`{"enabled":false}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.SetBasicAuth(app.Config.BasicAuthUser, app.Config.BasicAuthPass)
+	router.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d, body = %s", w.Code, http.StatusOK, w.Body.String())
+	}
+
+	// Reading /api/live/state reflects the updated value
+	getW := httptest.NewRecorder()
+	router.ServeHTTP(getW, httptest.NewRequest(http.MethodGet, "/api/live/state", nil))
+	var snap LiveStateSnapshot
+	if err := json.Unmarshal(getW.Body.Bytes(), &snap); err != nil {
+		t.Fatalf("failed to decode state: %v", err)
+	}
+	if snap.BgVideoEnabled {
+		t.Errorf("BgVideoEnabled = true after setting false")
+	}
+}
+
+func TestTimerLifecycleAndOtherCommandsDoNotOverwrite(t *testing.T) {
+	router, app := newLiveStateTestRouter(t)
+
+	// Start a 120s countdown
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPut, "/api/live/timer", strings.NewReader(`{"mode":"regressivo","durationSeconds":120}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.SetBasicAuth(app.Config.BasicAuthUser, app.Config.BasicAuthPass)
+	router.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("start timer status = %d, want %d, body = %s", w.Code, http.StatusOK, w.Body.String())
+	}
+
+	// Send an unrelated command on /api/content/set/command (e.g. videoPlay)
+	cmdW := httptest.NewRecorder()
+	cmdReq := httptest.NewRequest(http.MethodPost, "/api/content/set/command", strings.NewReader(`{"contentId":"videoPlay-123","type":"COMMAND","content":""}`))
+	cmdReq.Header.Set("Content-Type", "application/json")
+	cmdReq.SetBasicAuth(app.Config.BasicAuthUser, app.Config.BasicAuthPass)
+	router.ServeHTTP(cmdW, cmdReq)
+	if cmdW.Code != http.StatusCreated {
+		t.Fatalf("command status = %d, want %d", cmdW.Code, http.StatusCreated)
+	}
+
+	// Timer must still be active in /api/live/state
+	getW := httptest.NewRecorder()
+	router.ServeHTTP(getW, httptest.NewRequest(http.MethodGet, "/api/live/state", nil))
+	var snap LiveStateSnapshot
+	if err := json.Unmarshal(getW.Body.Bytes(), &snap); err != nil {
+		t.Fatalf("failed to decode state: %v", err)
+	}
+	if snap.Timer == nil || !snap.Timer.Active || snap.Timer.Mode != "regressivo" {
+		t.Fatalf("Timer = %+v, want active regressivo timer", snap.Timer)
+	}
+	if snap.Timer.TargetEpochMs <= snap.ServerNowMs {
+		t.Errorf("TargetEpochMs (%d) should be greater than ServerNowMs (%d)", snap.Timer.TargetEpochMs, snap.ServerNowMs)
+	}
+
+	// Clear timer
+	delW := httptest.NewRecorder()
+	delReq := httptest.NewRequest(http.MethodDelete, "/api/live/timer", nil)
+	delReq.SetBasicAuth(app.Config.BasicAuthUser, app.Config.BasicAuthPass)
+	router.ServeHTTP(delW, delReq)
+	if delW.Code != http.StatusOK {
+		t.Fatalf("clear timer status = %d, want %d", delW.Code, http.StatusOK)
+	}
+
+	var cleared LiveStateSnapshot
+	if err := json.Unmarshal(delW.Body.Bytes(), &cleared); err != nil {
+		t.Fatalf("failed to decode cleared state: %v", err)
+	}
+	if cleared.Timer != nil {
+		t.Errorf("Timer = %+v, want nil after clear", cleared.Timer)
+	}
+}
+
+func TestLiveStateStorePrunesExpiredTimer(t *testing.T) {
+	store := NewLiveStateStore()
+	start := time.Unix(1700000000, 0)
+	store.StartCountdown(10, 0, "cronometro-1", start)
+
+	mid := store.Snapshot(start.Add(5 * time.Second))
+	if mid.Timer == nil || !mid.Timer.Active {
+		t.Fatalf("expected active timer at +5s, got %+v", mid.Timer)
+	}
+
+	expired := store.Snapshot(start.Add(10 * time.Second))
+	if expired.Timer != nil {
+		t.Errorf("expected nil timer at +10s, got %+v", expired.Timer)
+	}
+}
+
+func TestLegacyCommandChannelUpdatesLiveState(t *testing.T) {
+	store := NewLiveStateStore()
+	now := time.Unix(1700000000, 0)
+
+	store.ApplyCommand("toggleVideo-1", "off", now)
+	if snap := store.Snapshot(now); snap.BgVideoEnabled {
+		t.Errorf("BgVideoEnabled = true after toggleVideo off")
+	}
+
+	store.ApplyCommand("cronometro-2", "regressivo 45", now)
+	snap := store.Snapshot(now)
+	if snap.Timer == nil || !snap.Timer.Active || snap.Timer.DurationSeconds != 45 {
+		t.Fatalf("expected active 45s timer, got %+v", snap.Timer)
+	}
+
+	store.ApplyCommand("limparCronometro-3", "", now)
+	if snap := store.Snapshot(now); snap.Timer != nil {
+		t.Errorf("expected nil timer after limparCronometro, got %+v", snap.Timer)
+	}
+}

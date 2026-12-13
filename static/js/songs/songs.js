@@ -3,7 +3,10 @@ import {
     setAuxContent,
     saveMedia,
     moveMedia,
-    sendCommand,
+    fetchLiveState,
+    setBgVideoState,
+    startRegressiveTimer,
+    clearRegressiveTimer,
     fetchSongs,
     fetchSongContent,
     fetchSongFolders,
@@ -178,19 +181,14 @@ function triggerTimer(horas, minutos) {
     const now = new Date();
     const horaAlvo = new Date(now.getFullYear(), now.getMonth(), now.getDate(), horas, minutos, 0);
     const diff = Math.round((horaAlvo.getTime() - now.getTime()) / 1000); // converte para segundos
-    if (diff < 0) {
+    if (diff <= 0) {
         return;
     }
-    sendCommand({
-        contentId: `cronometro-${Date.now()}`,
-        content: `regressivo ${diff}`
-    });
+    startRegressiveTimer(diff);
 }
 
 function clearTimer() {
-    sendCommand({
-        contentId: `limparCronometro-${Date.now()}`
-    });
+    clearRegressiveTimer();
 }
 
 function emitContent(content) {
@@ -483,12 +481,15 @@ function fillSongsFoldersOption(mediaList) {
         selectSong.appendChild(optionElem);
     });
 }
-function toggleVideo() {
+async function toggleVideo() {
     const toggleVideoCheckbox = document.getElementById('toggle-video');
-    sendCommand({
-        contentId: `toggleVideo-${Date.now()}`,
-        content: toggleVideoCheckbox.checked ? 'on' : 'off'
-    });
+    const enabled = toggleVideoCheckbox.checked;
+    try {
+        const state = await setBgVideoState(enabled);
+        toggleVideoCheckbox.checked = Boolean(state.bgVideoEnabled);
+    } catch {
+        toggleVideoCheckbox.checked = !enabled;
+    }
 }
 function toggleController(event) {
     _toggleController(event);
@@ -624,6 +625,11 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('clear-regressive').addEventListener('click', clearTimer);
 
     document.getElementById('toggle-video').addEventListener('change', toggleVideo);
+    fetchLiveState().then((state) => {
+        if (state && typeof state.bgVideoEnabled === 'boolean') {
+            document.getElementById('toggle-video').checked = state.bgVideoEnabled;
+        }
+    }).catch(() => {});
 
     openProcessedText();
     createBlocks();

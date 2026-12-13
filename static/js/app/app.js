@@ -1,4 +1,5 @@
 import { clearMainContent, fetchCurrentContent, withBasePath } from '../images/client.js';
+import { fetchLiveState } from '../songs/client.js';
 import { initializeChat } from '../songs/chat.js';
 import { initSongsTab } from './songs-tab.js';
 import { initBibleTab } from './bible-tab.js';
@@ -95,9 +96,15 @@ document.addEventListener('DOMContentLoaded', () => {
 
     async function syncCurrentContent() {
         try {
-            const current = await fetchCurrentContent();
+            const [current, liveState] = await Promise.all([
+                fetchCurrentContent(),
+                fetchLiveState().catch(() => null)
+            ]);
             updateGlobalLiveIndicator(current);
             mediaApi?.syncLiveContent(current);
+            if (liveState) {
+                songsApi?.syncLiveState(liveState);
+            }
         } catch {
             // ignore transient polling errors
         }
