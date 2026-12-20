@@ -70,6 +70,76 @@ export async function deleteVideo(name) {
     return res.json();
 }
 
+const AUDIO_CHUNK_SIZE = 512 * 1024; // 512KB per chunk to bypass reverse-proxy 1MB limits
+
+export async function uploadAudio(file) {
+    if (file.size <= AUDIO_CHUNK_SIZE) {
+        const formData = new FormData();
+        formData.append('files', file);
+        const res = await fetch(withBasePath('/api/audios'), {
+            method: 'POST',
+            headers: { Authorization: getAuthHeader() },
+            body: formData
+        });
+        if (!res.ok) {
+            const body = await res.json().catch(() => ({}));
+            throw new Error(body.error || `Upload de áudio falhou (status ${res.status})`);
+        }
+        return res.json();
+    }
+
+    const totalChunks = Math.ceil(file.size / AUDIO_CHUNK_SIZE);
+    const uploadId = `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    let lastResult = null;
+
+    for (let chunkIndex = 0; chunkIndex < totalChunks; chunkIndex++) {
+        const start = chunkIndex * AUDIO_CHUNK_SIZE;
+        const end = Math.min(file.size, start + AUDIO_CHUNK_SIZE);
+        const chunkBlob = file.slice(start, end);
+
+        const formData = new FormData();
+        formData.append('uploadId', uploadId);
+        formData.append('fileName', file.name);
+        formData.append('chunkIndex', String(chunkIndex));
+        formData.append('totalChunks', String(totalChunks));
+        formData.append('chunk', chunkBlob, file.name);
+
+        const res = await fetch(withBasePath('/api/audios/chunk'), {
+            method: 'POST',
+            headers: { Authorization: getAuthHeader() },
+            body: formData
+        });
+        if (!res.ok) {
+            const body = await res.json().catch(() => ({}));
+            throw new Error(body.error || `Upload de áudio falhou (status ${res.status})`);
+        }
+        lastResult = await res.json();
+    }
+
+    return lastResult;
+}
+
+export async function fetchAudioList() {
+    const res = await fetch(withBasePath('/api/audios'));
+    if (!res.ok) {
+        throw new Error(`Falha ao listar áudios (status ${res.status})`);
+    }
+    const body = await res.json();
+    return body.audios || [];
+}
+
+export async function deleteAudio(name) {
+    const res = await fetch(withBasePath(`/api/audios/${encodeURIComponent(name)}`), {
+        method: 'DELETE',
+        headers: { Authorization: getAuthHeader() }
+    });
+    if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.error || `Falha ao remover áudio (status ${res.status})`);
+    }
+    return res.json();
+}
+
 export function emitImageContent(name) {
     return fetch(withBasePath('/api/content/set/main'), {
         method: 'POST',
@@ -234,4 +304,8 @@ export function thumbUrl(name) {
 
 export function videoContentUrl(name) {
     return withBasePath(`/api/videos/content?name=${encodeURIComponent(name)}`);
+}
+
+export function audioContentUrl(name) {
+    return withBasePath(`/api/audios/content?name=${encodeURIComponent(name)}`);
 }

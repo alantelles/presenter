@@ -4,6 +4,9 @@ import {
     uploadVideo,
     fetchVideoList,
     deleteVideo,
+    uploadAudio,
+    fetchAudioList,
+    deleteAudio,
     emitImageContent,
     emitVideoContent,
     clearMainContent,
@@ -15,6 +18,7 @@ import {
     restartVideo,
     thumbUrl,
     videoContentUrl,
+    audioContentUrl,
     fetchDownloaderStatus,
     downloadVideoWithProgress,
     withBasePath
@@ -23,10 +27,11 @@ import {
 const state = {
     images: [],
     videos: [],
+    audios: [],
     activeFilter: 'all',
     searchQuery: '',
     currentMain: null,
-    selectedItem: null, // { name: string, type: 'IMAGE' | 'VIDEO' }
+    selectedItem: null, // { name: string, type: 'IMAGE' | 'VIDEO' | 'AUDIO' }
 };
 
 let toastTimeout = null;
@@ -222,19 +227,28 @@ function updateSelectionBar() {
     if (state.selectedItem) {
         panel.classList.add('has-selection');
         const isVideo = state.selectedItem.type === 'VIDEO';
-        badge.className = isVideo ? 'status-badge badge-video' : 'status-badge badge-image';
-        badge.textContent = isVideo ? 'Vídeo Selecionado' : 'Imagem Selecionada';
-        display.innerHTML = `<span>Pronto para exibir:</span> <span class="selected-name">${escapeHtml(state.selectedItem.name)}</span>`;
-        
+        const isAudio = state.selectedItem.type === 'AUDIO';
+        badge.className = isVideo
+            ? 'status-badge badge-video'
+            : (isAudio ? 'status-badge badge-audio' : 'status-badge badge-image');
+        badge.textContent = isVideo
+            ? 'Vídeo Selecionado'
+            : (isAudio ? 'Áudio Selecionado' : 'Imagem Selecionada');
+        display.innerHTML = isAudio
+            ? `<span>Pronto para tocar aqui (Controlador):</span> <span class="selected-name">${escapeHtml(state.selectedItem.name)}</span>`
+            : `<span>Pronto para exibir:</span> <span class="selected-name">${escapeHtml(state.selectedItem.name)}</span>`;
+
         goLiveBtn.disabled = false;
         goLiveBtn.className = 'btn btn-primary';
-        goLiveBtn.innerHTML = isVideo ? '▶ Dar o Play no Vídeo' : '🖼️ Exibir Imagem no Telão';
+        goLiveBtn.innerHTML = isVideo
+            ? '▶ Dar o Play no Vídeo'
+            : (isAudio ? '🔊 Tocar Áudio Aqui' : '🖼️ Exibir Imagem no Telão');
         clearBtn.style.display = 'inline-flex';
     } else {
         panel.classList.remove('has-selection');
         badge.className = 'status-badge idle';
         badge.textContent = 'Nenhuma';
-        display.innerHTML = '<span class="selection-hint">Clique em um card abaixo para selecionar uma imagem ou vídeo.</span>';
+        display.innerHTML = '<span class="selection-hint">Clique em um card abaixo para selecionar uma imagem, vídeo ou áudio.</span>';
         goLiveBtn.disabled = true;
         goLiveBtn.innerHTML = '▶ Exibir no Telão';
         clearBtn.style.display = 'none';
@@ -246,7 +260,8 @@ function updateActiveCardHighlight() {
     cards.forEach(card => {
         const type = card.dataset.type;
         const name = card.dataset.name;
-        const isLive = state.currentMain && state.currentMain.type === type && state.currentMain.content === name;
+        const isLive = type !== 'AUDIO' && state.currentMain && state.currentMain.type === type && state.currentMain.content === name;
+        const isAudioActive = type === 'AUDIO' && localAudioState.audioName === name;
         const isSelected = state.selectedItem && state.selectedItem.type === type && state.selectedItem.name === name;
 
         // Destaque de No Ar (Live)
@@ -264,6 +279,24 @@ function updateActiveCardHighlight() {
             const liveTag = card.querySelector('.live-tag');
             if (liveTag) {
                 liveTag.remove();
+            }
+        }
+
+        // Destaque de Áudio Local em reprodução/carregado
+        if (isAudioActive) {
+            card.classList.add('is-audio-active');
+            let audioTag = card.querySelector('.audio-live-tag');
+            if (!audioTag) {
+                audioTag = document.createElement('div');
+                audioTag.className = 'audio-live-tag';
+                card.querySelector('.media-thumb-container').appendChild(audioTag);
+            }
+            audioTag.textContent = localAudioState.isPlaying ? '🔊 TOCANDO' : '⏸ PAUSADO';
+        } else {
+            card.classList.remove('is-audio-active');
+            const audioTag = card.querySelector('.audio-live-tag');
+            if (audioTag) {
+                audioTag.remove();
             }
         }
 
@@ -289,9 +322,12 @@ function updateActiveCardHighlight() {
         const cardActionBtn = card.querySelector('.btn-card-action');
         if (cardActionBtn) {
             const isVideo = type === 'VIDEO';
+            const isAudio = type === 'AUDIO';
             if (isSelected) {
                 cardActionBtn.className = 'btn btn-card-action btn-success';
-                cardActionBtn.innerHTML = isVideo ? '▶ Dar o Play' : '🖼️ Exibir no Telão';
+                cardActionBtn.innerHTML = isVideo
+                    ? '▶ Dar o Play'
+                    : (isAudio ? '🔊 Tocar Áudio' : '🖼️ Exibir no Telão');
             } else {
                 cardActionBtn.className = 'btn btn-card-action btn-secondary';
                 cardActionBtn.innerHTML = 'Selecionar';
@@ -308,7 +344,7 @@ function escapeHtml(text) {
 
 async function loadMediaData() {
     try {
-        const [imgs, vids] = await Promise.all([
+        const [imgs, vids, auds] = await Promise.all([
             fetchImageList().catch(err => {
                 console.error('Erro ao listar imagens:', err);
                 return [];
@@ -316,10 +352,15 @@ async function loadMediaData() {
             fetchVideoList().catch(err => {
                 console.error('Erro ao listar vídeos:', err);
                 return [];
+            }),
+            fetchAudioList().catch(err => {
+                console.error('Erro ao listar áudios:', err);
+                return [];
             })
         ]);
         state.images = imgs;
         state.videos = vids;
+        state.audios = auds;
         updateTabCounters();
         renderGallery();
     } catch (err) {
@@ -331,10 +372,14 @@ function updateTabCounters() {
     const tabAll = document.getElementById('tab-all');
     const tabImages = document.getElementById('tab-images');
     const tabVideos = document.getElementById('tab-videos');
+    const tabAudios = document.getElementById('tab-audios');
 
-    tabAll.textContent = `Todas (${state.images.length + state.videos.length})`;
+    tabAll.textContent = `Todas (${state.images.length + state.videos.length + state.audios.length})`;
     tabImages.textContent = `Imagens (${state.images.length})`;
     tabVideos.textContent = `Vídeos (${state.videos.length})`;
+    if (tabAudios) {
+        tabAudios.textContent = `Áudios (${state.audios.length})`;
+    }
 }
 
 function renderGallery() {
@@ -360,6 +405,14 @@ function renderGallery() {
         });
     }
 
+    if (state.activeFilter === 'all' || state.activeFilter === 'audios') {
+        state.audios.forEach(name => {
+            if (!query || name.toLowerCase().includes(query)) {
+                mediaItems.push({ name, type: 'AUDIO' });
+            }
+        });
+    }
+
     // Ordenação alfabética insensível a maiúsculas/minúsculas e natural com números
     mediaItems.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true }));
 
@@ -368,13 +421,14 @@ function renderGallery() {
         empty.className = 'empty-gallery';
         empty.textContent = query
             ? 'Nenhuma mídia encontrada para a busca.'
-            : 'Nenhuma mídia encontrada. Faça upload de imagens ou vídeos acima.';
+            : 'Nenhuma mídia encontrada. Faça upload de imagens, vídeos ou áudios acima.';
         gallery.appendChild(empty);
         return;
     }
 
     for (const item of mediaItems) {
         const isVideo = item.type === 'VIDEO';
+        const isAudio = item.type === 'AUDIO';
         const isSelected = state.selectedItem && state.selectedItem.type === item.type && state.selectedItem.name === item.name;
 
         const card = document.createElement('div');
@@ -386,8 +440,8 @@ function renderGallery() {
         thumbContainer.className = 'media-thumb-container';
 
         const badge = document.createElement('div');
-        badge.className = `media-badge ${isVideo ? 'badge-video' : 'badge-image'}`;
-        badge.textContent = isVideo ? 'VÍDEO' : 'IMAGEM';
+        badge.className = `media-badge ${isVideo ? 'badge-video' : (isAudio ? 'badge-audio' : 'badge-image')}`;
+        badge.textContent = isVideo ? 'VÍDEO' : (isAudio ? 'ÁUDIO' : 'IMAGEM');
         thumbContainer.appendChild(badge);
 
         if (isVideo) {
@@ -406,6 +460,25 @@ function renderGallery() {
             vid.addEventListener('loadedmetadata', () => {
                 if (vid.duration && !isNaN(vid.duration)) {
                     durationBadge.textContent = formatVideoTime(vid.duration);
+                }
+            });
+        } else if (isAudio) {
+            const placeholder = document.createElement('div');
+            placeholder.className = 'audio-thumb-placeholder';
+            placeholder.textContent = '🎵';
+            thumbContainer.appendChild(placeholder);
+
+            const durationBadge = document.createElement('div');
+            durationBadge.className = 'video-duration-badge';
+            durationBadge.textContent = '--:--';
+            thumbContainer.appendChild(durationBadge);
+
+            const probeAudio = new Audio();
+            probeAudio.preload = 'metadata';
+            probeAudio.src = audioContentUrl(item.name);
+            probeAudio.addEventListener('loadedmetadata', () => {
+                if (probeAudio.duration && !isNaN(probeAudio.duration)) {
+                    durationBadge.textContent = formatVideoTime(probeAudio.duration);
                 }
             });
         } else {
@@ -434,7 +507,9 @@ function renderGallery() {
 
         const actionBtn = document.createElement('button');
         actionBtn.className = `btn btn-card-action ${isSelected ? 'btn-success' : 'btn-secondary'}`;
-        actionBtn.textContent = isSelected ? (isVideo ? '▶ Dar o Play' : '🖼️ Exibir') : 'Selecionar';
+        actionBtn.textContent = isSelected
+            ? (isVideo ? '▶ Dar o Play' : (isAudio ? '🔊 Tocar Áudio' : '🖼️ Exibir'))
+            : 'Selecionar';
         actionBtn.addEventListener('click', async (e) => {
             e.stopPropagation();
             if (state.selectedItem && state.selectedItem.name === item.name && state.selectedItem.type === item.type) {
@@ -445,18 +520,27 @@ function renderGallery() {
         });
         actions.appendChild(actionBtn);
 
-        if (isVideo) {
+        if (isVideo || isAudio) {
             const delBtn = document.createElement('button');
             delBtn.className = 'btn-card-delete';
-            delBtn.title = 'Excluir vídeo';
+            delBtn.title = isAudio ? 'Excluir áudio' : 'Excluir vídeo';
             delBtn.innerHTML = '🗑️';
             delBtn.addEventListener('click', async (e) => {
                 e.stopPropagation();
-                if (confirm(`Deseja realmente excluir o vídeo "${item.name}"?`)) {
+                const label = isAudio ? 'áudio' : 'vídeo';
+                if (confirm(`Deseja realmente excluir o ${label} "${item.name}"?`)) {
                     try {
-                        await deleteVideo(item.name);
-                        showToast(`Vídeo "${item.name}" excluído.`);
-                        if (state.selectedItem && state.selectedItem.name === item.name) {
+                        if (isAudio) {
+                            await deleteAudio(item.name);
+                            if (localAudioState.audioName === item.name) {
+                                stopLocalAudio();
+                            }
+                            showToast(`Áudio "${item.name}" excluído.`);
+                        } else {
+                            await deleteVideo(item.name);
+                            showToast(`Vídeo "${item.name}" excluído.`);
+                        }
+                        if (state.selectedItem && state.selectedItem.name === item.name && state.selectedItem.type === item.type) {
                             clearSelection();
                         }
                         await loadMediaData();
@@ -487,6 +571,10 @@ function renderGallery() {
 
 async function triggerGoLive(item) {
     if (!item) return;
+    if (item.type === 'AUDIO') {
+        await playLocalAudio(item.name);
+        return;
+    }
     try {
         if (item.type === 'VIDEO') {
             playback.videoName = item.name;
@@ -517,6 +605,12 @@ function isVideoFile(file) {
     return ['mp4', 'webm', 'ogg', 'ogv', 'mov', 'm4v', 'mkv'].includes(ext);
 }
 
+function isAudioFile(file) {
+    if (file.type && file.type.startsWith('audio/')) return true;
+    const ext = file.name.split('.').pop().toLowerCase();
+    return ['mp3', 'wav', 'oga', 'opus', 'flac', 'm4a', 'aac'].includes(ext);
+}
+
 async function handleFilesUpload(files) {
     if (!files || !files.length) return;
 
@@ -529,7 +623,9 @@ async function handleFilesUpload(files) {
 
     for (const file of Array.from(files)) {
         try {
-            if (isVideoFile(file)) {
+            if (isAudioFile(file)) {
+                await uploadAudio(file);
+            } else if (isVideoFile(file)) {
                 await uploadVideo(file);
             } else {
                 await uploadImage(file);
@@ -811,11 +907,236 @@ function setupNavLinks() {
     });
 }
 
+const localAudioState = {
+    audioName: null,
+    isPlaying: false,
+    currentTime: 0,
+    duration: 0,
+};
+
+function getAudioElement() {
+    return document.getElementById('local-audio-player');
+}
+
+function updateAudioTimerDisplay() {
+    const cur = localAudioState.currentTime || 0;
+    const dur = localAudioState.duration || 0;
+    const rem = Math.max(0, dur - cur);
+
+    const curEl = document.getElementById('ctrl-audio-current');
+    const durEl = document.getElementById('ctrl-audio-duration');
+    const remEl = document.getElementById('ctrl-audio-remaining');
+    const progEl = document.getElementById('ctrl-audio-progress');
+
+    if (curEl) curEl.textContent = formatVideoTime(cur);
+    if (durEl) durEl.textContent = formatVideoTime(dur);
+    if (remEl) remEl.textContent = formatVideoTime(rem);
+
+    if (progEl) {
+        const pct = dur > 0 ? Math.min(100, (cur / dur) * 100) : 0;
+        progEl.style.width = `${pct}%`;
+    }
+}
+
+function updateAudioControlBar() {
+    const panel = document.getElementById('audio-control-panel');
+    if (!panel) return;
+    const badge = document.getElementById('audio-status-badge');
+    const display = document.getElementById('current-audio-display');
+    const timerRow = document.getElementById('audio-timer-row');
+    const hasAudio = Boolean(localAudioState.audioName);
+
+    const audioButtons = panel.querySelectorAll('.video-controls-row .btn');
+    audioButtons.forEach(btn => {
+        btn.disabled = !hasAudio;
+    });
+
+    if (hasAudio) {
+        panel.classList.add('active');
+        display.innerHTML = `<span>Áudio carregado:</span> <span class="current-video-name">${escapeHtml(localAudioState.audioName)}</span>`;
+        if (timerRow) timerRow.style.display = 'block';
+
+        if (localAudioState.isPlaying) {
+            badge.className = 'status-badge live';
+            badge.textContent = 'TOCANDO';
+        } else {
+            badge.className = 'status-badge paused';
+            badge.textContent = 'PAUSADO';
+        }
+    } else {
+        panel.classList.remove('active');
+        badge.className = 'status-badge idle';
+        badge.textContent = 'Parado';
+        if (timerRow) timerRow.style.display = 'none';
+        display.innerHTML = '<span>Nenhum áudio selecionado para reprodução local.</span>';
+    }
+
+    updateAudioTimerDisplay();
+    updateActiveCardHighlight();
+}
+
+async function playLocalAudio(name) {
+    const audioEl = getAudioElement();
+    if (!audioEl || !name) return;
+
+    if (localAudioState.audioName !== name) {
+        localAudioState.audioName = name;
+        localAudioState.currentTime = 0;
+        localAudioState.duration = 0;
+        audioEl.src = audioContentUrl(name);
+    }
+
+    try {
+        await audioEl.play();
+        localAudioState.isPlaying = true;
+        showToast(`🔊 Tocando áudio "${name}" aqui no controlador.`);
+    } catch (err) {
+        localAudioState.isPlaying = false;
+        if (err && err.name === 'NotAllowedError') {
+            showToast('Clique em "▶ Reproduzir" no Player de Áudio para confirmar a reprodução.');
+        } else {
+            showToast('Erro ao reproduzir áudio: ' + (err?.message || err));
+        }
+    }
+    updateAudioControlBar();
+}
+
+function stopLocalAudio() {
+    const audioEl = getAudioElement();
+    if (audioEl) {
+        audioEl.pause();
+        audioEl.removeAttribute('src');
+        audioEl.load();
+    }
+    localAudioState.audioName = null;
+    localAudioState.isPlaying = false;
+    localAudioState.currentTime = 0;
+    localAudioState.duration = 0;
+    updateAudioControlBar();
+}
+
+function setupLocalAudioPlayer() {
+    const audioEl = getAudioElement();
+    if (!audioEl) return;
+
+    const volSlider = document.getElementById('audio-volume');
+    const volLabel = document.getElementById('audio-volume-label');
+    const loopToggle = document.getElementById('audio-loop-toggle');
+    const track = document.getElementById('audio-timer-track');
+
+    audioEl.addEventListener('loadedmetadata', () => {
+        localAudioState.duration = isNaN(audioEl.duration) ? 0 : audioEl.duration;
+        updateAudioTimerDisplay();
+    });
+
+    audioEl.addEventListener('timeupdate', () => {
+        localAudioState.currentTime = audioEl.currentTime || 0;
+        if (!isNaN(audioEl.duration) && audioEl.duration > 0) {
+            localAudioState.duration = audioEl.duration;
+        }
+        updateAudioTimerDisplay();
+    });
+
+    audioEl.addEventListener('play', () => {
+        localAudioState.isPlaying = true;
+        updateAudioControlBar();
+    });
+
+    audioEl.addEventListener('pause', () => {
+        localAudioState.isPlaying = false;
+        updateAudioControlBar();
+    });
+
+    audioEl.addEventListener('ended', () => {
+        if (!audioEl.loop) {
+            localAudioState.isPlaying = false;
+            localAudioState.currentTime = localAudioState.duration;
+            updateAudioControlBar();
+        }
+    });
+
+    audioEl.addEventListener('error', () => {
+        localAudioState.isPlaying = false;
+        showToast('Não foi possível carregar o arquivo de áudio.');
+        updateAudioControlBar();
+    });
+
+    document.getElementById('btn-audio-play')?.addEventListener('click', async () => {
+        if (!localAudioState.audioName) return;
+        if (localAudioState.duration > 0 && audioEl.currentTime >= localAudioState.duration) {
+            audioEl.currentTime = 0;
+        }
+        try {
+            await audioEl.play();
+        } catch (err) {
+            showToast('Erro ao reproduzir áudio: ' + (err?.message || err));
+        }
+    });
+
+    document.getElementById('btn-audio-pause')?.addEventListener('click', () => {
+        audioEl.pause();
+    });
+
+    document.getElementById('btn-audio-rewind')?.addEventListener('click', () => {
+        audioEl.currentTime = Math.max(0, (audioEl.currentTime || 0) - 10);
+        localAudioState.currentTime = audioEl.currentTime;
+        updateAudioTimerDisplay();
+    });
+
+    document.getElementById('btn-audio-forward')?.addEventListener('click', () => {
+        const dur = audioEl.duration || localAudioState.duration || 0;
+        audioEl.currentTime = Math.min(dur, (audioEl.currentTime || 0) + 10);
+        localAudioState.currentTime = audioEl.currentTime;
+        updateAudioTimerDisplay();
+    });
+
+    document.getElementById('btn-audio-restart')?.addEventListener('click', () => {
+        audioEl.pause();
+        audioEl.currentTime = 0;
+        localAudioState.currentTime = 0;
+        localAudioState.isPlaying = false;
+        updateAudioControlBar();
+    });
+
+    document.getElementById('btn-audio-stop')?.addEventListener('click', () => {
+        stopLocalAudio();
+        showToast('⏹ Áudio local parado.');
+    });
+
+    if (track) {
+        track.addEventListener('click', (e) => {
+            if (!localAudioState.audioName || !localAudioState.duration) return;
+            const rect = track.getBoundingClientRect();
+            const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+            audioEl.currentTime = ratio * localAudioState.duration;
+            localAudioState.currentTime = audioEl.currentTime;
+            updateAudioTimerDisplay();
+        });
+    }
+
+    if (volSlider) {
+        volSlider.addEventListener('input', () => {
+            const val = Number(volSlider.value);
+            audioEl.volume = Math.max(0, Math.min(1, val / 100));
+            if (volLabel) volLabel.textContent = `${val}%`;
+        });
+    }
+
+    if (loopToggle) {
+        loopToggle.addEventListener('change', () => {
+            audioEl.loop = loopToggle.checked;
+        });
+    }
+
+    updateAudioControlBar();
+}
+
 document.addEventListener('DOMContentLoaded', () => {
     setupNavLinks();
     setupUploadAndDropZone();
     setupUrlDownloader();
     setupControlButtons();
+    setupLocalAudioPlayer();
     setupTabsAndSearch();
     loadMediaData();
     loadCurrentContent();

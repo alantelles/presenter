@@ -82,6 +82,27 @@ func TestRegisterVideoRoutes(t *testing.T) {
 	}
 }
 
+func TestRegisterAudioRoutes(t *testing.T) {
+	withTempWorkDir(t)
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	registerAudioRoutes(router, NewApp(Config{}))
+
+	want := []struct{ method, path string }{
+		{"POST", "/api/audios"},
+		{"POST", "/api/audios/chunk"},
+		{"GET", "/api/audios"},
+		{"GET", "/api/audios/content"},
+		{"DELETE", "/api/audios/:name"},
+	}
+	for _, r := range want {
+		assertRouteRegistered(t, router, r.method, r.path)
+	}
+	if got := len(router.Routes()); got != len(want) {
+		t.Errorf("got %d routes registered, want %d", got, len(want))
+	}
+}
+
 func TestRegisterProviderRoutes(t *testing.T) {
 	withTempWorkDir(t)
 	gin.SetMode(gin.TestMode)

@@ -85,6 +85,7 @@ func createDefaultFolders() {
 	createFolder(storage.BasePath() + "images")
 	createFolder(storage.BasePath() + "images/thumbs")
 	createFolder(storage.BasePath() + "videos")
+	createFolder(storage.BasePath() + "audios")
 }
 
 func main() {
@@ -104,6 +105,7 @@ func main() {
 	registerMediaRoutes(router, app)
 	registerImageRoutes(router, app)
 	registerVideoRoutes(router, app)
+	registerAudioRoutes(router, app)
 	registerProviderRoutes(router, app)
 	registerChatRoutes(router, app)
 	registerLiveStateRoutes(router, app)

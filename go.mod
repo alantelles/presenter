@@ -37,6 +37,7 @@ require (
 	golang.org/x/text v0.30.0 // indirect
 	google.golang.org/protobuf v1.34.1 // indirect
 	gopkg.in/yaml.v3 v3.0.1 // indirect
+	presenter/audios v0.0.0-00010101000000-000000000000
 	presenter/bible v0.0.0-00010101000000-000000000000
 	presenter/flags v0.0.0-00010101000000-000000000000
 	presenter/fsutil v0.0.0-00010101000000-000000000000
@@ -45,6 +46,8 @@ require (
 	presenter/storage v0.0.0-00010101000000-000000000000
 	presenter/videos v0.0.0-00010101000000-000000000000
 )
+
+replace presenter/audios => ./audios
 
 replace presenter/bible => ./bible
 

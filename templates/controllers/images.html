@@ -728,6 +728,94 @@
             box-shadow: var(--live-glow);
         }
 
+        .media-card.is-audio-active {
+            border-color: #06b6d4;
+            box-shadow: 0 0 16px rgba(6, 182, 212, 0.35);
+        }
+
+        .audio-thumb-placeholder {
+            width: 100%;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            background: radial-gradient(circle at center, rgba(13, 148, 136, 0.25) 0%, #0d0e12 75%);
+            color: #5eead4;
+            font-size: 40px;
+            user-select: none;
+        }
+
+        .audio-control-panel {
+            background: var(--bg-surface);
+            border: 1px solid var(--border-color);
+            border-radius: var(--radius-lg);
+            padding: 18px 24px;
+            margin-bottom: 24px;
+            transition: all 0.25s ease;
+        }
+
+        .audio-control-panel.active {
+            border-color: #06b6d4;
+            box-shadow: 0 0 16px rgba(6, 182, 212, 0.25);
+        }
+
+        .audio-local-hint {
+            font-size: 12px;
+            color: var(--text-muted);
+            font-weight: 400;
+        }
+
+        .audio-extra-controls {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 12px;
+            margin-top: 12px;
+            padding-top: 12px;
+            border-top: 1px solid rgba(255, 255, 255, 0.06);
+        }
+
+        .audio-volume-group {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 13px;
+            color: var(--text-secondary);
+        }
+
+        .audio-volume-group input[type="range"] {
+            accent-color: #06b6d4;
+            cursor: pointer;
+            width: 120px;
+        }
+
+        .audio-loop-toggle {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 13px;
+            color: var(--text-secondary);
+            cursor: pointer;
+            user-select: none;
+        }
+
+        .audio-loop-toggle input[type="checkbox"] {
+            accent-color: #06b6d4;
+            width: 16px;
+            height: 16px;
+            cursor: pointer;
+        }
+
+        .audio-timer-track {
+            cursor: pointer;
+        }
+
+        .audio-timer-progress {
+            background: linear-gradient(90deg, #0891b2, #22d3ee);
+        }
+
         .media-thumb-container {
             width: 100%;
             height: 120px;
@@ -768,6 +856,27 @@
         .badge-video {
             background: rgba(147, 51, 234, 0.85);
             color: white;
+        }
+
+        .badge-audio {
+            background: rgba(13, 148, 136, 0.9);
+            color: white;
+        }
+
+        .audio-live-tag {
+            position: absolute;
+            top: 8px;
+            right: 8px;
+            background: #0891b2;
+            color: white;
+            font-size: 10px;
+            font-weight: 700;
+            padding: 2px 6px;
+            border-radius: 4px;
+            z-index: 2;
+            display: flex;
+            align-items: center;
+            gap: 4px;
         }
 
         .live-tag {
@@ -1035,7 +1144,7 @@
 
             .tabs-group {
                 display: grid;
-                grid-template-columns: repeat(3, 1fr);
+                grid-template-columns: repeat(4, 1fr);
                 width: 100%;
             }
 
@@ -1120,7 +1229,7 @@
                 <span class="status-badge idle" id="selection-badge">Nenhuma</span>
             </div>
             <div class="selection-display" id="selection-display">
-                <span class="selection-hint">Clique em um card abaixo para selecionar uma imagem ou vídeo.</span>
+                <span class="selection-hint">Clique em um card abaixo para selecionar uma imagem, vídeo ou áudio.</span>
             </div>
         </div>
         <div class="selection-actions" id="selection-actions">
@@ -1185,6 +1294,72 @@
         </div>
     </section>
 
+    <!-- Local Audio Player Controller (plays only in this controller tab) -->
+    <section class="audio-control-panel" id="audio-control-panel">
+        <div class="video-panel-header">
+            <div class="video-panel-title">
+                <span>🔊 Player de Áudio Local (Controlador) <span class="audio-local-hint">— toca apenas nesta aba, não vai para o telão</span></span>
+                <span class="status-badge idle" id="audio-status-badge">Parado</span>
+            </div>
+            <div class="current-video-display" id="current-audio-display">
+                <span>Nenhum áudio selecionado para reprodução local.</span>
+            </div>
+        </div>
+
+        <div class="video-timer-row" id="audio-timer-row" style="display: none;">
+            <div class="video-timer-display">
+                <div class="video-timer-elapsed-group">
+                    <span class="video-timer-icon">🎵</span>
+                    <span id="ctrl-audio-current">00:00</span>
+                    <span class="video-timer-separator">/</span>
+                    <span id="ctrl-audio-duration">00:00</span>
+                </div>
+                <div class="video-timer-remaining-group">
+                    <span class="video-timer-remaining-label">Faltam:</span>
+                    <strong id="ctrl-audio-remaining" class="video-timer-remaining-value">00:00</strong>
+                </div>
+            </div>
+            <div class="video-timer-track audio-timer-track" id="audio-timer-track" title="Clique para avançar/voltar na faixa">
+                <div class="video-timer-progress audio-timer-progress" id="ctrl-audio-progress"></div>
+            </div>
+        </div>
+
+        <div class="video-controls-row">
+            <button id="btn-audio-play" class="btn btn-success" title="Iniciar ou retomar áudio local" disabled>
+                ▶ Reproduzir
+            </button>
+            <button id="btn-audio-pause" class="btn btn-warning" title="Pausar áudio local" disabled>
+                ⏸ Pausar
+            </button>
+            <button id="btn-audio-rewind" class="btn btn-secondary" title="Voltar 10 segundos no áudio" disabled>
+                ⏪ Voltar -10s
+            </button>
+            <button id="btn-audio-forward" class="btn btn-primary" title="Avançar 10 segundos no áudio" disabled>
+                ⏩ Avançar +10s
+            </button>
+            <button id="btn-audio-restart" class="btn btn-secondary" title="Reiniciar áudio do início (0:00)" disabled>
+                ⏮ Do Início
+            </button>
+            <button id="btn-audio-stop" class="btn btn-danger" title="Parar áudio local" disabled>
+                ⏹ Parar Áudio
+            </button>
+        </div>
+
+        <div class="audio-extra-controls">
+            <div class="audio-volume-group">
+                <span>🔊 Volume:</span>
+                <input type="range" id="audio-volume" min="0" max="100" value="100">
+                <span id="audio-volume-label">100%</span>
+            </div>
+            <label class="audio-loop-toggle">
+                <input type="checkbox" id="audio-loop-toggle">
+                <span>🔁 Repetir continuamente</span>
+            </label>
+        </div>
+
+        <audio id="local-audio-player" preload="metadata"></audio>
+    </section>
+
     <!-- URL Video Downloader Section -->
     <section class="url-download-section" id="url-download-section">
         <!-- Alert shown when tools are missing -->
@@ -1230,9 +1405,9 @@
     <section class="upload-section">
         <div class="drop-zone" id="drop-zone">
             <div class="drop-zone-icon">📁</div>
-            <div class="drop-zone-text" id="drop-zone-text">Clique ou arraste imagens e vídeos aqui</div>
-            <div class="drop-zone-hint">Suporta Imagens (PNG, JPG, WEBP, GIF até 10MB) e Vídeos (MP4, WebM, MOV, OGG até 500MB)</div>
-            <input type="file" id="file-input" multiple accept="image/*,video/*,.mp4,.webm,.ogg,.ogv,.mov,.m4v">
+            <div class="drop-zone-text" id="drop-zone-text">Clique ou arraste imagens, vídeos e áudios aqui</div>
+            <div class="drop-zone-hint">Suporta Imagens (PNG, JPG, WEBP, GIF até 10MB), Vídeos (MP4, WebM, MOV, OGG até 500MB) e Áudios (MP3, WAV, OGG, M4A, FLAC, AAC até 200MB)</div>
+            <input type="file" id="file-input" multiple accept="image/*,video/*,audio/*,.mp4,.webm,.ogg,.ogv,.mov,.m4v,.mp3,.wav,.oga,.opus,.flac,.m4a,.aac">
         </div>
     </section>
 
@@ -1242,6 +1417,7 @@
             <button class="tab-btn active" data-filter="all" id="tab-all">Todas as Mídias</button>
             <button class="tab-btn" data-filter="images" id="tab-images">Imagens</button>
             <button class="tab-btn" data-filter="videos" id="tab-videos">Vídeos</button>
+            <button class="tab-btn" data-filter="audios" id="tab-audios">Áudios</button>
         </div>
         <div class="search-box">
             <input type="text" id="search-input" placeholder="Filtrar por nome...">

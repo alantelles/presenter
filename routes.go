@@ -40,6 +40,15 @@ func registerVideoRoutes(router *gin.Engine, app *App) {
 	router.POST("/api/videos/download", app.AuthMiddleware, downloadVideo)
 }
 
+// registerAudioRoutes wires up audio upload, listing, retrieval and deletion.
+func registerAudioRoutes(router *gin.Engine, app *App) {
+	router.POST("/api/audios", app.AuthMiddleware, uploadAudio)
+	router.POST("/api/audios/chunk", app.AuthMiddleware, uploadAudioChunk)
+	router.GET("/api/audios", listAudios)
+	router.GET("/api/audios/content", getAudioContent)
+	router.DELETE("/api/audios/:name", app.AuthMiddleware, deleteAudio)
+}
+
 // registerProviderRoutes wires up provider management: creating, listing
 // and deleting the channels controllers publish content to.
 func registerProviderRoutes(router *gin.Engine, app *App) {
