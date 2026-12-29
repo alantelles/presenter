@@ -103,7 +103,6 @@ document.addEventListener('DOMContentLoaded', () => {
             updateGlobalLiveIndicator(current);
             mediaApi?.syncLiveContent(current);
             if (liveState) {
-                songsApi?.syncLiveState(liveState);
                 mediaApi?.syncLiveState(liveState);
             }
         } catch {

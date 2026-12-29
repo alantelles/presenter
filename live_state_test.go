@@ -239,3 +239,66 @@ func TestGetLiveStateRecordsLiveHeartbeatQuery(t *testing.T) {
 		t.Fatalf("expected 1 live client with audio, got %+v", snap)
 	}
 }
+
+func TestSetBgVideoNameAndReset(t *testing.T) {
+	router, app := newLiveStateTestRouter(t)
+
+	// Set custom background video while enabling bg layer
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPut, "/api/live/bg-video", strings.NewReader(`{"enabled":true,"name":"ceu.mp4"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.SetBasicAuth(app.Config.BasicAuthUser, app.Config.BasicAuthPass)
+	router.ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("set bg video name status = %d, want %d, body = %s", w.Code, http.StatusOK, w.Body.String())
+	}
+
+	var snap LiveStateSnapshot
+	if err := json.Unmarshal(w.Body.Bytes(), &snap); err != nil {
+		t.Fatalf("decode failed: %v", err)
+	}
+	if !snap.BgVideoEnabled || snap.BgVideoName != "ceu.mp4" {
+		t.Fatalf("expected enabled bg video ceu.mp4, got %+v", snap)
+	}
+
+	// Toggling enabled=false without name must preserve bgVideoName
+	w = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPut, "/api/live/bg-video", strings.NewReader(`{"enabled":false}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.SetBasicAuth(app.Config.BasicAuthUser, app.Config.BasicAuthPass)
+	router.ServeHTTP(w, req)
+	if err := json.Unmarshal(w.Body.Bytes(), &snap); err != nil {
+		t.Fatalf("decode failed: %v", err)
+	}
+	if snap.BgVideoEnabled || snap.BgVideoName != "ceu.mp4" {
+		t.Fatalf("expected disabled bg video preserving ceu.mp4, got %+v", snap)
+	}
+
+	// Setting name="" restores default background without forcing enabled=true
+	w = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPut, "/api/live/bg-video", strings.NewReader(`{"name":""}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.SetBasicAuth(app.Config.BasicAuthUser, app.Config.BasicAuthPass)
+	router.ServeHTTP(w, req)
+	var restored LiveStateSnapshot
+	if err := json.Unmarshal(w.Body.Bytes(), &restored); err != nil {
+		t.Fatalf("decode failed: %v", err)
+	}
+	if restored.BgVideoEnabled || restored.BgVideoName != "" {
+		t.Fatalf("expected default bg video restored while keeping enabled=false, got %+v", restored)
+	}
+
+	// Setting opacity clamps to [0, 1] and preserves other fields
+	w = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPut, "/api/live/bg-video", strings.NewReader(`{"opacity":0.35}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.SetBasicAuth(app.Config.BasicAuthUser, app.Config.BasicAuthPass)
+	router.ServeHTTP(w, req)
+	var withOpacity LiveStateSnapshot
+	if err := json.Unmarshal(w.Body.Bytes(), &withOpacity); err != nil {
+		t.Fatalf("decode failed: %v", err)
+	}
+	if withOpacity.BgVideoOpacity != 0.35 || withOpacity.BgVideoEnabled {
+		t.Fatalf("expected opacity=0.35 and enabled=false preserved, got %+v", withOpacity)
+	}
+}

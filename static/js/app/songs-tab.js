@@ -3,8 +3,6 @@ import {
     setAuxContent,
     saveMedia,
     moveMedia,
-    fetchLiveState,
-    setBgVideoState,
     startRegressiveTimer,
     clearRegressiveTimer,
     fetchSongs,
@@ -349,30 +347,6 @@ export function initSongsTab({ showToast, isTabActive, onContentChanged, onClear
         textInput.value = '';
     });
 
-    let isUpdatingBgVideo = false;
-    const toggleVideoCheckbox = document.getElementById('toggle-video');
-
-    function syncLiveState(liveState) {
-        if (!liveState || isUpdatingBgVideo || !toggleVideoCheckbox) return;
-        if (typeof liveState.bgVideoEnabled === 'boolean') {
-            toggleVideoCheckbox.checked = liveState.bgVideoEnabled;
-        }
-    }
-
-    toggleVideoCheckbox.addEventListener('change', async (e) => {
-        const enabled = e.target.checked;
-        isUpdatingBgVideo = true;
-        try {
-            const state = await setBgVideoState(enabled);
-            toggleVideoCheckbox.checked = Boolean(state.bgVideoEnabled);
-        } catch {
-            toggleVideoCheckbox.checked = !enabled;
-            showToast('Erro ao atualizar exibição do vídeo de fundo.');
-        } finally {
-            isUpdatingBgVideo = false;
-        }
-    });
-
     document.getElementById('trigger-timer-1930').addEventListener('click', () => triggerTimer(19, 30));
     document.getElementById('trigger-timer-1800').addEventListener('click', () => triggerTimer(18, 0));
     document.getElementById('clear-regressive').addEventListener('click', async () => {
@@ -506,10 +480,8 @@ export function initSongsTab({ showToast, isTabActive, onContentChanged, onClear
     }
     getSongList();
     getSongFolders();
-    fetchLiveState().then(syncLiveState).catch(() => {});
 
     return {
-        clearSelection: removeBlockSelectedClass,
-        syncLiveState
+        clearSelection: removeBlockSelectedClass
     };
 }

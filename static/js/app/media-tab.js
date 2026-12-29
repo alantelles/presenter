@@ -24,12 +24,15 @@ import {
     stopAudio,
     setAudioVolume,
     setAudioLoop,
+    setBgVideoSource,
+    setBgVideoOpacity,
     thumbUrl,
     videoContentUrl,
     audioContentUrl,
     fetchDownloaderStatus,
     downloadVideoWithProgress
 } from '../images/client.js';
+import { setBgVideoState } from '../songs/client.js';
 
 function escapeHtml(text) {
     const div = document.createElement('div');
@@ -72,7 +75,10 @@ export function initMediaTab({ showToast, onContentChanged, onClearAll }) {
         currentMain: null,
         selectedItem: null,
         downloaderAvailable: false,
-        liveConnected: false
+        liveConnected: false,
+        bgVideoName: '',
+        bgVideoEnabled: true,
+        bgVideoOpacity: 0.9
     };
 
     const playback = {
@@ -407,6 +413,7 @@ export function initMediaTab({ showToast, onContentChanged, onClearAll }) {
         const badge = document.getElementById('selection-badge');
         const display = document.getElementById('selection-display');
         const goLiveBtn = document.getElementById('btn-go-live');
+        const bgVideoBtn = document.getElementById('btn-set-bg-video');
         const clearBtn = document.getElementById('btn-clear-selection');
 
         if (state.selectedItem) {
@@ -427,6 +434,13 @@ export function initMediaTab({ showToast, onContentChanged, onClearAll }) {
             goLiveBtn.innerHTML = isVideo
                 ? '▶ Dar o Play no Vídeo'
                 : (isAudio ? '🔊 Tocar Áudio no Telão' : '🖼️ Exibir Imagem no Telão');
+            if (bgVideoBtn) {
+                bgVideoBtn.style.display = isVideo ? 'inline-flex' : 'none';
+                bgVideoBtn.disabled = !state.liveConnected;
+                bgVideoBtn.title = state.liveConnected
+                    ? 'Coloca o vídeo no fundo (#bgvideo), em loop e sem som, para rodar junto com letras e áudio.'
+                    : 'Abra uma aba /live para alterar o vídeo de fundo.';
+            }
             clearBtn.style.display = 'inline-flex';
         } else {
             panel.classList.remove('has-selection');
@@ -435,6 +449,9 @@ export function initMediaTab({ showToast, onContentChanged, onClearAll }) {
             display.innerHTML = '<span class="selection-hint">Clique em um card abaixo para selecionar uma imagem, vídeo ou áudio.</span>';
             goLiveBtn.disabled = true;
             goLiveBtn.innerHTML = '▶ Exibir no Telão';
+            if (bgVideoBtn) {
+                bgVideoBtn.style.display = 'none';
+            }
             clearBtn.style.display = 'none';
         }
     }
@@ -472,6 +489,18 @@ export function initMediaTab({ showToast, onContentChanged, onClearAll }) {
                 audioTag.textContent = audioState.isPlaying ? '🔊 NO AR' : '⏸ PAUSADO';
             } else if (audioTag) {
                 audioTag.remove();
+            }
+
+            const isBgVideo = type === 'VIDEO' && Boolean(state.bgVideoName) && state.bgVideoName === name;
+            card.classList.toggle('is-bg-video', isBgVideo);
+            let bgTag = card.querySelector('.bg-video-tag');
+            if (isBgVideo && !bgTag) {
+                bgTag = document.createElement('div');
+                bgTag.className = 'bg-video-tag';
+                bgTag.textContent = '🔁 FUNDO';
+                thumb.appendChild(bgTag);
+            } else if (!isBgVideo && bgTag) {
+                bgTag.remove();
             }
 
             let selTag = card.querySelector('.selected-tag');
@@ -705,6 +734,11 @@ export function initMediaTab({ showToast, onContentChanged, onClearAll }) {
                         showToast(`Áudio "${item.name}" excluído.`);
                     } else if (isVideo) {
                         await deleteVideo(item.name);
+                        if (state.bgVideoName === item.name) {
+                            await setBgVideoSource('').catch(() => {});
+                            state.bgVideoName = '';
+                            updateBgVideoStatusRow();
+                        }
                         showToast(`Vídeo "${item.name}" excluído.`);
                     } else {
                         await deleteImage(item.name);
@@ -806,9 +840,88 @@ export function initMediaTab({ showToast, onContentChanged, onClearAll }) {
     });
 
     // Playback & Selection controls
+    function updateBgVideoStatusRow() {
+        const row = document.getElementById('bg-video-status-row');
+        const nameEl = document.getElementById('bg-video-status-name');
+        if (!row || !nameEl) return;
+        if (state.bgVideoName) {
+            row.style.display = 'flex';
+            nameEl.textContent = state.bgVideoName;
+        } else {
+            row.style.display = 'none';
+            nameEl.textContent = '';
+        }
+    }
+
     document.getElementById('btn-go-live').addEventListener('click', () => {
         if (state.selectedItem) triggerGoLive(state.selectedItem);
     });
+    document.getElementById('btn-set-bg-video')?.addEventListener('click', async () => {
+        if (!state.selectedItem || state.selectedItem.type !== 'VIDEO') return;
+        if (!state.liveConnected) {
+            showToast('⚠️ Nenhuma aba /live aberta. Abra o Telão antes de definir o vídeo de fundo.');
+            return;
+        }
+        try {
+            const snap = await setBgVideoSource(state.selectedItem.name, state.bgVideoEnabled);
+            state.bgVideoName = snap.bgVideoName || state.selectedItem.name;
+            updateBgVideoStatusRow();
+            updateActiveCardHighlight();
+            showToast(state.bgVideoEnabled
+                ? `🔁 "${state.selectedItem.name}" definido como vídeo de fundo (loop, sem som)!`
+                : `🔁 "${state.selectedItem.name}" definido como vídeo de fundo (atualmente oculto por "Exibir vídeo").`);
+        } catch (err) {
+            showToast('Erro ao definir fundo: ' + err.message);
+        }
+    });
+    document.getElementById('btn-reset-bg-video')?.addEventListener('click', async () => {
+        try {
+            await setBgVideoSource('');
+            state.bgVideoName = '';
+            updateBgVideoStatusRow();
+            updateActiveCardHighlight();
+            showToast(state.bgVideoEnabled
+                ? '↺ Vídeo de fundo restaurado para o padrão.'
+                : '↺ Vídeo de fundo restaurado para o padrão (mantido oculto conforme "Exibir vídeo").');
+        } catch (err) {
+            showToast('Erro ao restaurar fundo: ' + err.message);
+        }
+    });
+    let isUpdatingBgVideo = false;
+    const toggleVideoCheckbox = document.getElementById('toggle-video');
+    if (toggleVideoCheckbox) {
+        toggleVideoCheckbox.addEventListener('change', async e => {
+            const enabled = e.target.checked;
+            isUpdatingBgVideo = true;
+            try {
+                const updated = await setBgVideoState(enabled);
+                state.bgVideoEnabled = Boolean(updated.bgVideoEnabled);
+                toggleVideoCheckbox.checked = state.bgVideoEnabled;
+            } catch {
+                toggleVideoCheckbox.checked = !enabled;
+                showToast('Erro ao atualizar exibição do vídeo de fundo.');
+            } finally {
+                isUpdatingBgVideo = false;
+            }
+        });
+    }
+
+    const bgOpacitySlider = document.getElementById('bg-video-opacity');
+    const bgOpacityLabel = document.getElementById('bg-video-opacity-label');
+    if (bgOpacitySlider) {
+        let opacityTimer = null;
+        bgOpacitySlider.addEventListener('input', () => {
+            const pct = Number(bgOpacitySlider.value);
+            state.bgVideoOpacity = Math.max(0, Math.min(1, pct / 100));
+            if (bgOpacityLabel) bgOpacityLabel.textContent = `${pct}%`;
+            clearTimeout(opacityTimer);
+            opacityTimer = setTimeout(() => {
+                setBgVideoOpacity(state.bgVideoOpacity).catch(err => {
+                    showToast('Erro ao ajustar opacidade: ' + err.message);
+                });
+            }, 120);
+        });
+    }
     document.getElementById('btn-clear-selection').addEventListener('click', clearSelection);
 
     document.getElementById('btn-video-restart').addEventListener('click', async () => {
@@ -1059,6 +1172,28 @@ export function initMediaTab({ showToast, onContentChanged, onClearAll }) {
         },
         syncLiveState: async (liveState) => {
             if (!liveState) return;
+            if (typeof liveState.bgVideoEnabled === 'boolean' && !isUpdatingBgVideo) {
+                state.bgVideoEnabled = liveState.bgVideoEnabled;
+                if (toggleVideoCheckbox) {
+                    toggleVideoCheckbox.checked = state.bgVideoEnabled;
+                }
+            }
+            if (typeof liveState.bgVideoOpacity === 'number') {
+                state.bgVideoOpacity = liveState.bgVideoOpacity;
+                const slider = document.getElementById('bg-video-opacity');
+                const label = document.getElementById('bg-video-opacity-label');
+                if (slider && document.activeElement !== slider) {
+                    const pct = Math.round(liveState.bgVideoOpacity * 100);
+                    slider.value = String(pct);
+                    if (label) label.textContent = `${pct}%`;
+                }
+            }
+            const nextBgName = liveState.bgVideoName || '';
+            if (state.bgVideoName !== nextBgName) {
+                state.bgVideoName = nextBgName;
+                updateBgVideoStatusRow();
+                updateActiveCardHighlight();
+            }
             updateLiveConnectionBanner(liveState);
             if (liveState.audio) {
                 await syncRemoteAudioState(liveState.audio);

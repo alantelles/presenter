@@ -254,6 +254,7 @@ table {
         var lastMainType = '';
         var lastAuxText = '';
         var desiredBgVideoEnabled = true;
+        var currentBgVideoName = '';
         var mainHidesBgVideo = false;
         var activeTimer = null;
         var serverClockOffsetMs = 0;
@@ -514,6 +515,21 @@ table {
             };
             startChronoInterval();
         }
+        function syncBgVideoSource(bgVideoName) {
+            const normalized = (bgVideoName || '').trim();
+            if (currentBgVideoName === normalized) return;
+            currentBgVideoName = normalized;
+            const bgVideo = document.getElementById('bgvideo');
+            if (!bgVideo) return;
+            const nextSrc = normalized
+                ? withBasePath('/api/videos/content?name=' + encodeURIComponent(normalized))
+                : '/presenter-static/bg-videos/sparkles.mp4';
+            bgVideo.muted = true;
+            bgVideo.loop = true;
+            bgVideo.src = nextSrc;
+            bgVideo.load();
+            bgVideo.play().catch(err => console.warn('bgvideo play error:', err));
+        }
         function processLiveState(liveState) {
             if (!liveState) return;
             if (typeof liveState.serverNowMs === 'number') {
@@ -523,6 +539,14 @@ table {
                 desiredBgVideoEnabled = liveState.bgVideoEnabled;
                 syncBgVideoDisplay();
             }
+            if (typeof liveState.bgVideoOpacity === 'number') {
+                const bgVideo = document.getElementById('bgvideo');
+                if (bgVideo) {
+                    const clamped = Math.max(0, Math.min(1, liveState.bgVideoOpacity));
+                    bgVideo.style.opacity = String(clamped);
+                }
+            }
+            syncBgVideoSource(liveState.bgVideoName || '');
             if (liveState.timer && liveState.timer.active) {
                 activeTimer = liveState.timer;
                 startChronoInterval();

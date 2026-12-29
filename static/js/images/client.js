@@ -273,6 +273,43 @@ export async function fetchLiveState() {
     return res.json();
 }
 
+export async function setBgVideoSource(name = '', enabled) {
+    const payload = { name };
+    if (typeof enabled === 'boolean') {
+        payload.enabled = enabled;
+    }
+    const res = await fetch(withBasePath('/api/live/bg-video'), {
+        method: 'PUT',
+        headers: {
+            Authorization: getAuthHeader(),
+            'Content-Type': 'application/json'
+        },
+        body: JSON.stringify(payload)
+    });
+    if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.error || `Falha ao definir vídeo de fundo (status ${res.status})`);
+    }
+    return res.json();
+}
+
+export async function setBgVideoOpacity(opacity) {
+    const clamped = Math.max(0, Math.min(1, Number(opacity)));
+    const res = await fetch(withBasePath('/api/live/bg-video'), {
+        method: 'PUT',
+        headers: {
+            Authorization: getAuthHeader(),
+            'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ opacity: clamped })
+    });
+    if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.error || `Falha ao ajustar opacidade do fundo (status ${res.status})`);
+    }
+    return res.json();
+}
+
 export async function fetchDownloaderStatus() {
     const res = await fetch(withBasePath('/api/videos/downloader/status'));
     if (!res.ok) {

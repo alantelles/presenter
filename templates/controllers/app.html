@@ -73,10 +73,6 @@
                             <div class="btn-row">
                                 <button type="button" class="btn btn-danger btn-sm" id="clear-screen">Limpar tela</button>
                                 <button type="button" class="btn btn-secondary btn-sm" id="clear-text-input">Apagar texto</button>
-                                <label class="checkbox-label" for="toggle-video">
-                                    <input type="checkbox" name="toggle-video" id="toggle-video" checked>
-                                    <span>Exibir vídeo</span>
-                                </label>
                             </div>
                         </div>
 
@@ -188,12 +184,31 @@
                     </div>
                     <div class="selection-actions" id="selection-actions">
                         <button type="button" id="btn-go-live" class="btn btn-primary" disabled>▶ Exibir no Telão</button>
+                        <button type="button" id="btn-set-bg-video" class="btn btn-secondary" style="display: none;" title="Coloca o vídeo no fundo (#bgvideo), em loop e sem som, para rodar junto com letras e áudio">🔁 Usar como Fundo (loop, sem som)</button>
                         <button type="button" id="btn-clear-selection" class="btn btn-secondary" style="display: none;">Desmarcar</button>
                     </div>
                 </section>
 
                 <!-- Video Playback Controller -->
                 <section class="video-control-panel" id="video-control-panel">
+                    <div class="bg-video-status-row" id="bg-video-status-row" style="display: none;">
+                        <div class="bg-video-status-info">
+                            <span>🔁 Vídeo de fundo (loop, sem som):</span>
+                            <strong id="bg-video-status-name" class="current-video-name"></strong>
+                        </div>
+                        <button type="button" id="btn-reset-bg-video" class="btn btn-secondary btn-sm">↺ Voltar ao fundo padrão</button>
+                    </div>
+                    <div class="bg-video-opacity-row">
+                        <label class="checkbox-label" for="toggle-video">
+                            <input type="checkbox" name="toggle-video" id="toggle-video" checked>
+                            <span>Exibir vídeo de fundo</span>
+                        </label>
+                        <div class="bg-video-opacity-group">
+                            <label for="bg-video-opacity">🌓 Opacidade do fundo:</label>
+                            <input type="range" id="bg-video-opacity" min="0" max="100" value="90">
+                            <span id="bg-video-opacity-label">90%</span>
+                        </div>
+                    </div>
                     <div class="video-panel-header">
                         <div class="video-panel-title">
                             <span>Controle do Telão (No Ar)</span>

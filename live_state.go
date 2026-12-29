@@ -39,6 +39,8 @@ type liveClient struct {
 // state mutation endpoints.
 type LiveStateSnapshot struct {
 	BgVideoEnabled bool        `json:"bgVideoEnabled"`
+	BgVideoName    string      `json:"bgVideoName,omitempty"`
+	BgVideoOpacity float64     `json:"bgVideoOpacity"`
 	Timer          *TimerState `json:"timer,omitempty"`
 	Audio          *AudioState `json:"audio,omitempty"`
 	LiveConnected  bool        `json:"liveConnected"`
@@ -48,11 +50,13 @@ type LiveStateSnapshot struct {
 }
 
 // LiveStateStore stores shared live-panel state (background video visibility,
-// countdown timer, active audio playback, and active /live client heartbeats)
-// independently from the transient command channel.
+// custom background video name, opacity, countdown timer, active audio playback,
+// and active /live client heartbeats) independently from the transient command channel.
 type LiveStateStore struct {
 	mu             sync.RWMutex
 	bgVideoEnabled bool
+	bgVideoName    string
+	bgVideoOpacity float64
 	timer          *TimerState
 	audio          *AudioState
 	liveClients    map[string]liveClient
@@ -62,6 +66,7 @@ type LiveStateStore struct {
 func NewLiveStateStore() *LiveStateStore {
 	return &LiveStateStore{
 		bgVideoEnabled: true,
+		bgVideoOpacity: 0.9,
 		liveClients:    make(map[string]liveClient),
 	}
 }
@@ -128,6 +133,8 @@ func (s *LiveStateStore) Snapshot(now time.Time) LiveStateSnapshot {
 	}
 	return LiveStateSnapshot{
 		BgVideoEnabled: s.bgVideoEnabled,
+		BgVideoName:    s.bgVideoName,
+		BgVideoOpacity: s.bgVideoOpacity,
 		Timer:          timerCopy,
 		Audio:          audioCopy,
 		LiveConnected:  liveCount > 0,
@@ -142,6 +149,26 @@ func (s *LiveStateStore) SetBgVideo(enabled bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.bgVideoEnabled = enabled
+}
+
+// SetBgVideoName sets a custom uploaded video to run muted in loop as the
+// background layer (#bgvideo). An empty string restores the default video.
+func (s *LiveStateStore) SetBgVideoName(name string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.bgVideoName = strings.TrimSpace(name)
+}
+
+// SetBgVideoOpacity updates the background video opacity clamped to [0, 1].
+func (s *LiveStateStore) SetBgVideoOpacity(opacity float64) {
+	if opacity < 0 {
+		opacity = 0
+	} else if opacity > 1 {
+		opacity = 1
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.bgVideoOpacity = opacity
 }
 
 // StartCountdown sets an active countdown timer. If durationSeconds is positive,
@@ -251,7 +278,9 @@ func (s *LiveStateStore) ApplyCommand(contentID, content string, now time.Time) 
 }
 
 type bgVideoRequest struct {
-	Enabled bool `json:"enabled"`
+	Enabled *bool    `json:"enabled,omitempty"`
+	Name    *string  `json:"name,omitempty"`
+	Opacity *float64 `json:"opacity,omitempty"`
 }
 
 type timerRequest struct {
@@ -279,7 +308,15 @@ func (a *App) setBgVideoState(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
-	a.LiveState.SetBgVideo(req.Enabled)
+	if req.Enabled != nil {
+		a.LiveState.SetBgVideo(*req.Enabled)
+	}
+	if req.Name != nil {
+		a.LiveState.SetBgVideoName(*req.Name)
+	}
+	if req.Opacity != nil {
+		a.LiveState.SetBgVideoOpacity(*req.Opacity)
+	}
 	c.JSON(http.StatusOK, a.LiveState.Snapshot(time.Now()))
 }
 
