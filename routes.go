@@ -28,6 +28,7 @@ func registerImageRoutes(router *gin.Engine, app *App) {
 	router.GET("/api/images", listImages)
 	router.GET("/api/images/content", getImageContent)
 	router.GET("/api/images/thumb", getImageThumb)
+	router.DELETE("/api/images/:name", app.AuthMiddleware, deleteImage)
 }
 
 // registerVideoRoutes wires up video upload, listing, retrieval and deletion.

@@ -171,6 +171,10 @@
              ================================================================ -->
         <section id="tab-view-media" class="tab-view" aria-labelledby="nav-tab-media">
             <div class="media-workspace">
+                <div class="live-connection-banner is-offline" id="live-connection-banner" style="display: none;">
+                    <span id="live-connection-text"></span>
+                </div>
+
                 <!-- Staging / Selection Panel -->
                 <section class="selection-panel" id="selection-panel">
                     <div class="selection-info-group">
@@ -228,6 +232,58 @@
                     </div>
                 </section>
 
+                <!-- Audio Playback Controller (controls audio played on /live) -->
+                <section class="audio-control-panel" id="audio-control-panel">
+                    <div class="video-panel-header">
+                        <div class="video-panel-title">
+                            <span>🔊 Controle de Áudio (No Telão) <span class="audio-local-hint">— toca na tela /live</span></span>
+                            <span class="status-badge idle" id="audio-status-badge">Parado</span>
+                        </div>
+                        <div class="current-video-display" id="current-audio-display">
+                            <span>Nenhum áudio em reprodução no telão.</span>
+                        </div>
+                    </div>
+
+                    <div class="video-timer-row" id="audio-timer-row" style="display: none;">
+                        <div class="video-timer-display">
+                            <div class="video-timer-elapsed-group">
+                                <span>🎵</span>
+                                <span id="ctrl-audio-current">00:00</span>
+                                <span>/</span>
+                                <span id="ctrl-audio-duration">00:00</span>
+                            </div>
+                            <div class="video-timer-remaining-group">
+                                <span>Faltam:</span>
+                                <strong id="ctrl-audio-remaining" class="video-timer-remaining-value">00:00</strong>
+                            </div>
+                        </div>
+                        <div class="video-timer-track audio-timer-track" id="audio-timer-track" title="Clique para avançar/voltar na faixa">
+                            <div class="video-timer-progress audio-timer-progress" id="ctrl-audio-progress"></div>
+                        </div>
+                    </div>
+
+                    <div class="video-controls-row">
+                        <button type="button" id="btn-audio-play" class="btn btn-success" disabled>▶ Reproduzir</button>
+                        <button type="button" id="btn-audio-pause" class="btn btn-warning" disabled>⏸ Pausar</button>
+                        <button type="button" id="btn-audio-rewind" class="btn btn-secondary" disabled>⏪ Voltar -10s</button>
+                        <button type="button" id="btn-audio-forward" class="btn btn-primary" disabled>⏩ Avançar +10s</button>
+                        <button type="button" id="btn-audio-restart" class="btn btn-secondary" disabled>⏮ Do Início</button>
+                        <button type="button" id="btn-audio-stop" class="btn btn-danger" disabled>⏹ Parar Áudio</button>
+                    </div>
+
+                    <div class="audio-extra-controls">
+                        <div class="audio-volume-group">
+                            <span>🔊 Volume:</span>
+                            <input type="range" id="audio-volume" min="0" max="100" value="100">
+                            <span id="audio-volume-label">100%</span>
+                        </div>
+                        <label class="audio-loop-toggle">
+                            <input type="checkbox" id="audio-loop-toggle">
+                            <span>🔁 Repetir continuamente</span>
+                        </label>
+                    </div>
+                </section>
+
                 <!-- Tools Alert (hidden unless missing) -->
                 <div class="tools-alert" id="tools-missing-alert" style="display: none;">
                     <div>⚠️</div>
@@ -264,9 +320,9 @@
 
                     <div class="drop-zone" id="drop-zone">
                         <div class="drop-zone-icon">📁</div>
-                        <div class="drop-zone-text" id="drop-zone-text">Clique ou arraste imagens e vídeos aqui</div>
-                        <div class="drop-zone-hint">Imagens até 10MB • Vídeos (MP4, WebM, MOV, OGG) até 500MB</div>
-                        <input type="file" id="file-input" multiple accept="image/*,video/*,.mp4,.webm,.ogg,.ogv,.mov,.m4v">
+                        <div class="drop-zone-text" id="drop-zone-text">Clique ou arraste imagens, vídeos e áudios aqui</div>
+                        <div class="drop-zone-hint">Imagens até 10MB • Vídeos até 500MB • Áudios (MP3, WAV, OGG, M4A, FLAC, AAC) até 200MB</div>
+                        <input type="file" id="file-input" multiple accept="image/*,video/*,audio/*,.mp4,.webm,.ogg,.ogv,.mov,.m4v,.mp3,.wav,.oga,.opus,.flac,.m4a,.aac">
                     </div>
                 </div>
 
@@ -276,6 +332,7 @@
                         <button type="button" class="tab-btn active" data-filter="all" id="tab-all">Todas as Mídias</button>
                         <button type="button" class="tab-btn" data-filter="images" id="tab-images">Imagens</button>
                         <button type="button" class="tab-btn" data-filter="videos" id="tab-videos">Vídeos</button>
+                        <button type="button" class="tab-btn" data-filter="audios" id="tab-audios">Áudios</button>
                     </div>
                     <div class="search-box">
                         <input type="text" class="input-control" id="search-input" placeholder="Filtrar por nome...">

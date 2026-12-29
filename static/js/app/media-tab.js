@@ -1,9 +1,13 @@
 import {
     uploadImage,
     fetchImageList,
+    deleteImage,
     uploadVideo,
     fetchVideoList,
     deleteVideo,
+    uploadAudio,
+    fetchAudioList,
+    deleteAudio,
     emitImageContent,
     emitVideoContent,
     playVideo,
@@ -11,8 +15,18 @@ import {
     forwardVideo,
     rewindVideo,
     restartVideo,
+    playAudio,
+    pauseAudio,
+    forwardAudio,
+    rewindAudio,
+    seekAudio,
+    restartAudio,
+    stopAudio,
+    setAudioVolume,
+    setAudioLoop,
     thumbUrl,
     videoContentUrl,
+    audioContentUrl,
     fetchDownloaderStatus,
     downloadVideoWithProgress
 } from '../images/client.js';
@@ -42,10 +56,17 @@ function isVideoFile(file) {
     return ['mp4', 'webm', 'ogg', 'ogv', 'mov', 'm4v', 'mkv'].includes(ext);
 }
 
+function isAudioFile(file) {
+    if (file.type && file.type.startsWith('audio/')) return true;
+    const ext = file.name.split('.').pop().toLowerCase();
+    return ['mp3', 'wav', 'oga', 'opus', 'flac', 'm4a', 'aac'].includes(ext);
+}
+
 export function initMediaTab({ showToast, onContentChanged, onClearAll }) {
     const state = {
         images: [],
         videos: [],
+        audios: [],
         activeFilter: 'all',
         searchQuery: '',
         currentMain: null,
@@ -61,6 +82,196 @@ export function initMediaTab({ showToast, onContentChanged, onClearAll }) {
         lastTick: null,
         intervalId: null
     };
+
+    const audioState = {
+        audioName: null,
+        isPlaying: false,
+        currentTime: 0,
+        duration: 0,
+        volume: 1,
+        loop: false,
+        lastTick: null,
+        intervalId: null
+    };
+
+    function updateLiveConnectionBanner(liveState) {
+        const banner = document.getElementById('live-connection-banner');
+        const text = document.getElementById('live-connection-text');
+        if (!banner || !text || !liveState) return;
+
+        const count = Number(liveState.liveCount || 0);
+        const audioCount = Number(liveState.liveAudioCount || 0);
+        banner.style.display = 'flex';
+        banner.classList.remove('is-offline', 'is-muted', 'is-online');
+
+        if (count === 0) {
+            banner.classList.add('is-offline');
+            text.textContent = '⚠️ Nenhuma aba /live conectada. Abra o Telão para exibir mídias e reproduzir áudio.';
+        } else if (audioCount === 0) {
+            banner.classList.add('is-muted');
+            text.textContent = `🔇 Telão conectado (${count} ${count === 1 ? 'aba' : 'abas'}), mas todas estão silenciadas (muted).`;
+        } else {
+            banner.classList.add('is-online');
+            text.textContent = `🟢 Telão conectado (${count} ${count === 1 ? 'aba' : 'abas'}, ${audioCount} com áudio).`;
+        }
+    }
+
+    function startAudioTicker() {
+        if (audioState.intervalId) return;
+        audioState.lastTick = performance.now();
+        audioState.intervalId = setInterval(() => {
+            const now = performance.now();
+            const delta = (now - audioState.lastTick) / 1000;
+            audioState.lastTick = now;
+
+            if (audioState.isPlaying) {
+                audioState.currentTime += delta;
+                if (audioState.duration > 0 && audioState.currentTime >= audioState.duration) {
+                    if (audioState.loop) {
+                        audioState.currentTime = audioState.currentTime % audioState.duration;
+                    } else {
+                        audioState.currentTime = audioState.duration;
+                        audioState.isPlaying = false;
+                    }
+                }
+                updateAudioTimerDisplay();
+                if (!audioState.isPlaying) updateAudioControlBar();
+            }
+        }, 250);
+    }
+
+    function stopAudioTicker() {
+        if (audioState.intervalId) {
+            clearInterval(audioState.intervalId);
+            audioState.intervalId = null;
+        }
+    }
+
+    function resetAudioState() {
+        audioState.audioName = null;
+        audioState.isPlaying = false;
+        audioState.currentTime = 0;
+        audioState.duration = 0;
+        stopAudioTicker();
+    }
+
+    function fetchAudioDuration(audioName) {
+        return new Promise(resolve => {
+            const probe = new Audio();
+            probe.preload = 'metadata';
+            probe.src = audioContentUrl(audioName);
+            probe.onloadedmetadata = () => resolve(isNaN(probe.duration) ? 0 : probe.duration);
+            probe.onerror = () => resolve(0);
+        });
+    }
+
+    function updateAudioTimerDisplay() {
+        const cur = audioState.currentTime || 0;
+        const dur = audioState.duration || 0;
+        const rem = Math.max(0, dur - cur);
+
+        const curEl = document.getElementById('ctrl-audio-current');
+        const durEl = document.getElementById('ctrl-audio-duration');
+        const remEl = document.getElementById('ctrl-audio-remaining');
+        const progEl = document.getElementById('ctrl-audio-progress');
+
+        if (curEl) curEl.textContent = formatVideoTime(cur);
+        if (durEl) durEl.textContent = formatVideoTime(dur);
+        if (remEl) remEl.textContent = formatVideoTime(rem);
+        if (progEl) progEl.style.width = `${dur > 0 ? Math.min(100, (cur / dur) * 100) : 0}%`;
+    }
+
+    function updateAudioControlBar() {
+        const panel = document.getElementById('audio-control-panel');
+        if (!panel) return;
+        const badge = document.getElementById('audio-status-badge');
+        const display = document.getElementById('current-audio-display');
+        const timerRow = document.getElementById('audio-timer-row');
+        const hasAudio = Boolean(audioState.audioName);
+
+        panel.querySelectorAll('.video-controls-row .btn').forEach(btn => {
+            btn.disabled = !hasAudio;
+        });
+
+        if (hasAudio) {
+            panel.classList.add('active');
+            display.innerHTML = `<span>Áudio no telão (/live):</span> <span class="current-video-name">${escapeHtml(audioState.audioName)}</span>`;
+            if (timerRow) timerRow.style.display = 'block';
+            if (audioState.isPlaying) {
+                badge.className = 'status-badge live';
+                badge.textContent = 'NO AR';
+            } else {
+                badge.className = 'status-badge paused';
+                badge.textContent = 'PAUSADO';
+            }
+        } else {
+            panel.classList.remove('active');
+            badge.className = 'status-badge idle';
+            badge.textContent = 'Parado';
+            if (timerRow) timerRow.style.display = 'none';
+            display.innerHTML = '<span>Nenhum áudio em reprodução no telão.</span>';
+        }
+
+        updateAudioTimerDisplay();
+        updateActiveCardHighlight();
+    }
+
+    async function syncRemoteAudioState(remote) {
+        const prevName = audioState.audioName;
+        audioState.audioName = remote.name;
+        audioState.isPlaying = Boolean(remote.playing);
+        audioState.volume = typeof remote.volume === 'number' ? remote.volume : 1;
+        audioState.loop = Boolean(remote.loop);
+
+        const volSlider = document.getElementById('audio-volume');
+        const volLabel = document.getElementById('audio-volume-label');
+        const loopToggle = document.getElementById('audio-loop-toggle');
+        if (volSlider && document.activeElement !== volSlider) {
+            const pct = Math.round(audioState.volume * 100);
+            volSlider.value = String(pct);
+            if (volLabel) volLabel.textContent = `${pct}%`;
+        }
+        if (loopToggle) {
+            loopToggle.checked = audioState.loop;
+        }
+
+        if (prevName !== remote.name) {
+            audioState.currentTime = 0;
+            audioState.duration = await fetchAudioDuration(remote.name);
+        }
+
+        if (audioState.isPlaying) {
+            audioState.lastTick = performance.now();
+            startAudioTicker();
+        }
+        updateAudioControlBar();
+    }
+
+    async function playRemoteAudio(name) {
+        if (!name) return;
+        if (audioState.audioName !== name) {
+            audioState.audioName = name;
+            audioState.currentTime = 0;
+            audioState.duration = await fetchAudioDuration(name);
+        } else if (audioState.duration > 0 && audioState.currentTime >= audioState.duration) {
+            audioState.currentTime = 0;
+        }
+        audioState.isPlaying = true;
+        audioState.lastTick = performance.now();
+        startAudioTicker();
+        updateAudioControlBar();
+
+        await playAudio(name);
+        await setAudioVolume(audioState.volume);
+        await setAudioLoop(audioState.loop);
+        showToast(`🔊 Áudio "${name}" enviado para o telão (/live)!`);
+    }
+
+    async function stopRemoteAudio() {
+        resetAudioState();
+        updateAudioControlBar();
+        await stopAudio();
+    }
 
     function stopPlaybackTicker() {
         if (playback.intervalId) {
@@ -178,17 +389,26 @@ export function initMediaTab({ showToast, onContentChanged, onClearAll }) {
         if (state.selectedItem) {
             panel.classList.add('has-selection');
             const isVideo = state.selectedItem.type === 'VIDEO';
-            badge.className = isVideo ? 'status-badge badge-video' : 'status-badge badge-image';
-            badge.textContent = isVideo ? 'Vídeo Selecionado' : 'Imagem Selecionada';
-            display.innerHTML = `<span>Pronto para exibir:</span> <span class="selected-name">${escapeHtml(state.selectedItem.name)}</span>`;
+            const isAudio = state.selectedItem.type === 'AUDIO';
+            badge.className = isVideo
+                ? 'status-badge badge-video'
+                : (isAudio ? 'status-badge badge-audio' : 'status-badge badge-image');
+            badge.textContent = isVideo
+                ? 'Vídeo Selecionado'
+                : (isAudio ? 'Áudio Selecionado' : 'Imagem Selecionada');
+            display.innerHTML = isAudio
+                ? `<span>Pronto para tocar no telão (/live):</span> <span class="selected-name">${escapeHtml(state.selectedItem.name)}</span>`
+                : `<span>Pronto para exibir:</span> <span class="selected-name">${escapeHtml(state.selectedItem.name)}</span>`;
             goLiveBtn.disabled = false;
-            goLiveBtn.innerHTML = isVideo ? '▶ Dar o Play no Vídeo' : '🖼️ Exibir Imagem no Telão';
+            goLiveBtn.innerHTML = isVideo
+                ? '▶ Dar o Play no Vídeo'
+                : (isAudio ? '🔊 Tocar Áudio no Telão' : '🖼️ Exibir Imagem no Telão');
             clearBtn.style.display = 'inline-flex';
         } else {
             panel.classList.remove('has-selection');
             badge.className = 'status-badge idle';
             badge.textContent = 'Nenhuma';
-            display.innerHTML = '<span class="selection-hint">Clique em um card abaixo para selecionar uma imagem ou vídeo.</span>';
+            display.innerHTML = '<span class="selection-hint">Clique em um card abaixo para selecionar uma imagem, vídeo ou áudio.</span>';
             goLiveBtn.disabled = true;
             goLiveBtn.innerHTML = '▶ Exibir no Telão';
             clearBtn.style.display = 'none';
@@ -199,10 +419,12 @@ export function initMediaTab({ showToast, onContentChanged, onClearAll }) {
         document.querySelectorAll('#gallery .media-card').forEach(card => {
             const type = card.dataset.type;
             const name = card.dataset.name;
-            const isLive = state.currentMain && state.currentMain.type === type && state.currentMain.content === name;
+            const isLive = type !== 'AUDIO' && state.currentMain && state.currentMain.type === type && state.currentMain.content === name;
+            const isAudioActive = type === 'AUDIO' && audioState.audioName === name;
             const isSelected = state.selectedItem && state.selectedItem.type === type && state.selectedItem.name === name;
 
             card.classList.toggle('is-active', Boolean(isLive));
+            card.classList.toggle('is-audio-active', Boolean(isAudioActive));
             card.classList.toggle('is-selected', Boolean(isSelected));
 
             const thumb = card.querySelector('.media-thumb-container');
@@ -214,6 +436,18 @@ export function initMediaTab({ showToast, onContentChanged, onClearAll }) {
                 thumb.appendChild(liveTag);
             } else if (!isLive && liveTag) {
                 liveTag.remove();
+            }
+
+            let audioTag = card.querySelector('.audio-live-tag');
+            if (isAudioActive) {
+                if (!audioTag) {
+                    audioTag = document.createElement('div');
+                    audioTag.className = 'audio-live-tag';
+                    thumb.appendChild(audioTag);
+                }
+                audioTag.textContent = audioState.isPlaying ? '🔊 NO AR' : '⏸ PAUSADO';
+            } else if (audioTag) {
+                audioTag.remove();
             }
 
             let selTag = card.querySelector('.selected-tag');
@@ -230,7 +464,9 @@ export function initMediaTab({ showToast, onContentChanged, onClearAll }) {
             if (btn) {
                 if (isSelected) {
                     btn.className = 'btn btn-card-action btn-success';
-                    btn.innerHTML = type === 'VIDEO' ? '▶ Dar o Play' : '🖼️ Exibir no Telão';
+                    btn.innerHTML = type === 'VIDEO'
+                        ? '▶ Dar o Play'
+                        : (type === 'AUDIO' ? '🔊 Tocar no Telão' : '🖼️ Exibir no Telão');
                 } else {
                     btn.className = 'btn btn-card-action btn-secondary';
                     btn.innerHTML = 'Selecionar';
@@ -257,6 +493,10 @@ export function initMediaTab({ showToast, onContentChanged, onClearAll }) {
     async function triggerGoLive(item) {
         if (!item) return;
         try {
+            if (item.type === 'AUDIO') {
+                await playRemoteAudio(item.name);
+                return;
+            }
             if (item.type === 'VIDEO') {
                 playback.videoName = item.name;
                 playback.currentTime = 0;
@@ -281,9 +521,13 @@ export function initMediaTab({ showToast, onContentChanged, onClearAll }) {
     }
 
     function updateTabCounters() {
-        document.getElementById('tab-all').textContent = `Todas (${state.images.length + state.videos.length})`;
+        document.getElementById('tab-all').textContent = `Todas (${state.images.length + state.videos.length + state.audios.length})`;
         document.getElementById('tab-images').textContent = `Imagens (${state.images.length})`;
         document.getElementById('tab-videos').textContent = `Vídeos (${state.videos.length})`;
+        const tabAudios = document.getElementById('tab-audios');
+        if (tabAudios) {
+            tabAudios.textContent = `Áudios (${state.audios.length})`;
+        }
     }
 
     function renderGallery() {
@@ -303,6 +547,11 @@ export function initMediaTab({ showToast, onContentChanged, onClearAll }) {
                 if (!query || name.toLowerCase().includes(query)) mediaItems.push({ name, type: 'VIDEO' });
             });
         }
+        if (state.activeFilter === 'all' || state.activeFilter === 'audios') {
+            state.audios.forEach(name => {
+                if (!query || name.toLowerCase().includes(query)) mediaItems.push({ name, type: 'AUDIO' });
+            });
+        }
 
         mediaItems.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true }));
 
@@ -311,13 +560,14 @@ export function initMediaTab({ showToast, onContentChanged, onClearAll }) {
             empty.className = 'empty-gallery';
             empty.textContent = query
                 ? 'Nenhuma mídia encontrada para a busca.'
-                : 'Nenhuma mídia encontrada. Faça upload de imagens ou vídeos acima.';
+                : 'Nenhuma mídia encontrada. Faça upload de imagens, vídeos ou áudios acima.';
             gallery.appendChild(empty);
             return;
         }
 
         for (const item of mediaItems) {
             const isVideo = item.type === 'VIDEO';
+            const isAudio = item.type === 'AUDIO';
             const card = document.createElement('div');
             card.className = 'media-card';
             card.dataset.type = item.type;
@@ -327,8 +577,8 @@ export function initMediaTab({ showToast, onContentChanged, onClearAll }) {
             thumbContainer.className = 'media-thumb-container';
 
             const badge = document.createElement('div');
-            badge.className = `media-badge ${isVideo ? 'badge-video' : 'badge-image'}`;
-            badge.textContent = isVideo ? 'VÍDEO' : 'IMAGEM';
+            badge.className = `media-badge ${isVideo ? 'badge-video' : (isAudio ? 'badge-audio' : 'badge-image')}`;
+            badge.textContent = isVideo ? 'VÍDEO' : (isAudio ? 'ÁUDIO' : 'IMAGEM');
             thumbContainer.appendChild(badge);
 
             if (isVideo) {
@@ -347,6 +597,25 @@ export function initMediaTab({ showToast, onContentChanged, onClearAll }) {
                 vid.addEventListener('loadedmetadata', () => {
                     if (vid.duration && !isNaN(vid.duration)) {
                         durationBadge.textContent = formatVideoTime(vid.duration);
+                    }
+                });
+            } else if (isAudio) {
+                const placeholder = document.createElement('div');
+                placeholder.style.cssText = 'width:100%;height:100%;display:flex;align-items:center;justify-content:center;font-size:36px;color:#5eead4;background:radial-gradient(circle at center, rgba(13,148,136,0.25) 0%, #0d0e12 75%);';
+                placeholder.textContent = '🎵';
+                thumbContainer.appendChild(placeholder);
+
+                const durationBadge = document.createElement('div');
+                durationBadge.className = 'video-duration-badge';
+                durationBadge.textContent = '--:--';
+                thumbContainer.appendChild(durationBadge);
+
+                const probeAudio = new Audio();
+                probeAudio.preload = 'metadata';
+                probeAudio.src = audioContentUrl(item.name);
+                probeAudio.addEventListener('loadedmetadata', () => {
+                    if (probeAudio.duration && !isNaN(probeAudio.duration)) {
+                        durationBadge.textContent = formatVideoTime(probeAudio.duration);
                     }
                 });
             } else {
@@ -386,29 +655,39 @@ export function initMediaTab({ showToast, onContentChanged, onClearAll }) {
             });
             actions.appendChild(actionBtn);
 
-            if (isVideo) {
-                const delBtn = document.createElement('button');
-                delBtn.type = 'button';
-                delBtn.className = 'btn-card-delete';
-                delBtn.title = 'Excluir vídeo';
-                delBtn.textContent = '🗑️';
-                delBtn.addEventListener('click', async e => {
-                    e.stopPropagation();
-                    if (!confirm(`Deseja realmente excluir o vídeo "${item.name}"?`)) return;
-                    try {
+            const delBtn = document.createElement('button');
+            delBtn.type = 'button';
+            delBtn.className = 'btn-card-delete';
+            delBtn.title = isAudio ? 'Excluir áudio' : (isVideo ? 'Excluir vídeo' : 'Excluir imagem');
+            delBtn.textContent = '🗑️';
+            delBtn.addEventListener('click', async e => {
+                e.stopPropagation();
+                const label = isAudio ? 'áudio' : (isVideo ? 'vídeo' : 'imagem');
+                if (!confirm(`Deseja realmente excluir ${isAudio || isVideo ? 'o' : 'a'} ${label} "${item.name}"?`)) return;
+                try {
+                    if (isAudio) {
+                        await deleteAudio(item.name);
+                        if (audioState.audioName === item.name) {
+                            await stopRemoteAudio();
+                        }
+                        showToast(`Áudio "${item.name}" excluído.`);
+                    } else if (isVideo) {
                         await deleteVideo(item.name);
                         showToast(`Vídeo "${item.name}" excluído.`);
-                        if (state.selectedItem && state.selectedItem.name === item.name) {
-                            clearSelection();
-                        }
-                        await loadMediaData();
-                        await onContentChanged?.();
-                    } catch (err) {
-                        showToast('Erro ao excluir: ' + err.message);
+                    } else {
+                        await deleteImage(item.name);
+                        showToast(`Imagem "${item.name}" excluída.`);
                     }
-                });
-                actions.appendChild(delBtn);
-            }
+                    if (state.selectedItem && state.selectedItem.name === item.name && state.selectedItem.type === item.type) {
+                        clearSelection();
+                    }
+                    await loadMediaData();
+                    await onContentChanged?.();
+                } catch (err) {
+                    showToast('Erro ao excluir: ' + err.message);
+                }
+            });
+            actions.appendChild(delBtn);
 
             info.append(title, actions);
             card.append(thumbContainer, info);
@@ -421,12 +700,14 @@ export function initMediaTab({ showToast, onContentChanged, onClearAll }) {
 
     async function loadMediaData() {
         try {
-            const [imgs, vids] = await Promise.all([
+            const [imgs, vids, auds] = await Promise.all([
                 fetchImageList().catch(() => []),
-                fetchVideoList().catch(() => [])
+                fetchVideoList().catch(() => []),
+                fetchAudioList().catch(() => [])
             ]);
             state.images = imgs;
             state.videos = vids;
+            state.audios = auds;
             updateTabCounters();
             renderGallery();
         } catch (err) {
@@ -449,7 +730,9 @@ export function initMediaTab({ showToast, onContentChanged, onClearAll }) {
         const errors = [];
         for (const file of Array.from(files)) {
             try {
-                if (isVideoFile(file)) {
+                if (isAudioFile(file)) {
+                    await uploadAudio(file);
+                } else if (isVideoFile(file)) {
                     await uploadVideo(file);
                 } else {
                     await uploadImage(file);
@@ -542,6 +825,94 @@ export function initMediaTab({ showToast, onContentChanged, onClearAll }) {
     document.getElementById('btn-video-stop').addEventListener('click', () => {
         onClearAll?.();
     });
+
+    // Audio playback controls (remote on /live)
+    document.getElementById('btn-audio-play')?.addEventListener('click', async () => {
+        if (!audioState.audioName) return;
+        if (audioState.duration > 0 && audioState.currentTime >= audioState.duration) {
+            audioState.currentTime = 0;
+        }
+        audioState.isPlaying = true;
+        audioState.lastTick = performance.now();
+        startAudioTicker();
+        updateAudioControlBar();
+        await playAudio();
+        showToast('▶ Comando enviado: Reproduzir áudio no telão');
+    });
+
+    document.getElementById('btn-audio-pause')?.addEventListener('click', async () => {
+        audioState.isPlaying = false;
+        updateAudioControlBar();
+        await pauseAudio();
+        showToast('⏸ Comando enviado: Pausar áudio no telão');
+    });
+
+    document.getElementById('btn-audio-rewind')?.addEventListener('click', async () => {
+        audioState.currentTime = Math.max(0, (audioState.currentTime || 0) - 10);
+        audioState.lastTick = performance.now();
+        updateAudioTimerDisplay();
+        await rewindAudio(10);
+        showToast('⏪ Comando enviado: Voltar áudio -10s');
+    });
+
+    document.getElementById('btn-audio-forward')?.addEventListener('click', async () => {
+        const dur = audioState.duration || 0;
+        audioState.currentTime = dur > 0 ? Math.min(dur, (audioState.currentTime || 0) + 10) : (audioState.currentTime || 0) + 10;
+        audioState.lastTick = performance.now();
+        updateAudioTimerDisplay();
+        await forwardAudio(10);
+        showToast('⏩ Comando enviado: Avançar áudio +10s');
+    });
+
+    document.getElementById('btn-audio-restart')?.addEventListener('click', async () => {
+        audioState.currentTime = 0;
+        audioState.isPlaying = false;
+        updateAudioControlBar();
+        await restartAudio();
+        showToast('⏮ Áudio reiniciado no início (0:00) e pausado.');
+    });
+
+    document.getElementById('btn-audio-stop')?.addEventListener('click', async () => {
+        await stopRemoteAudio();
+        showToast('⏹ Áudio parado no telão.');
+    });
+
+    const audioTrack = document.getElementById('audio-timer-track');
+    if (audioTrack) {
+        audioTrack.addEventListener('click', async e => {
+            if (!audioState.audioName || !audioState.duration) return;
+            const rect = audioTrack.getBoundingClientRect();
+            const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+            const target = ratio * audioState.duration;
+            audioState.currentTime = target;
+            audioState.lastTick = performance.now();
+            updateAudioTimerDisplay();
+            await seekAudio(target.toFixed(1));
+        });
+    }
+
+    const audioVolSlider = document.getElementById('audio-volume');
+    const audioVolLabel = document.getElementById('audio-volume-label');
+    if (audioVolSlider) {
+        let volTimer = null;
+        audioVolSlider.addEventListener('input', () => {
+            const val = Number(audioVolSlider.value);
+            audioState.volume = Math.max(0, Math.min(1, val / 100));
+            if (audioVolLabel) audioVolLabel.textContent = `${val}%`;
+            clearTimeout(volTimer);
+            volTimer = setTimeout(() => {
+                setAudioVolume(audioState.volume);
+            }, 120);
+        });
+    }
+
+    const audioLoopToggle = document.getElementById('audio-loop-toggle');
+    if (audioLoopToggle) {
+        audioLoopToggle.addEventListener('change', async () => {
+            audioState.loop = audioLoopToggle.checked;
+            await setAudioLoop(audioState.loop);
+        });
+    }
 
     // Gallery filter & search
     document.querySelectorAll('#tab-view-media .tab-btn').forEach(tab => {
@@ -646,12 +1017,23 @@ export function initMediaTab({ showToast, onContentChanged, onClearAll }) {
     });
 
     loadMediaData();
+    updateAudioControlBar();
 
     return {
         syncLiveContent: (currentMain) => {
             state.currentMain = currentMain;
             updateVideoControlBar();
             updateActiveCardHighlight();
+        },
+        syncLiveState: async (liveState) => {
+            if (!liveState) return;
+            updateLiveConnectionBanner(liveState);
+            if (liveState.audio) {
+                await syncRemoteAudioState(liveState.audio);
+            } else if (audioState.audioName) {
+                resetAudioState();
+                updateAudioControlBar();
+            }
         },
         resetPlayback: () => {
             playback.isPlaying = false;

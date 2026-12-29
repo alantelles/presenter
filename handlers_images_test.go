@@ -183,3 +183,44 @@ func TestGetImageThumbNotFound(t *testing.T) {
 		t.Fatalf("status = %d, want %d", w.Code, http.StatusNotFound)
 	}
 }
+
+func TestDeleteImageRequiresAuthAndRemovesFile(t *testing.T) {
+	router, app := newImageTestRouter(t)
+	body, contentType := pngUploadBody(t, "apagar.png")
+
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/api/images", body)
+	req.Header.Set("Content-Type", contentType)
+	req.SetBasicAuth(app.Config.BasicAuthUser, app.Config.BasicAuthPass)
+	router.ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("upload status = %d, want %d", w.Code, http.StatusOK)
+	}
+
+	// Unauthenticated delete should fail
+	w = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodDelete, "/api/images/apagar.png", nil)
+	router.ServeHTTP(w, req)
+	if w.Code != http.StatusUnauthorized {
+		t.Fatalf("unauth delete status = %d, want %d", w.Code, http.StatusUnauthorized)
+	}
+
+	// Authenticated delete should succeed
+	w = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodDelete, "/api/images/apagar.png", nil)
+	req.SetBasicAuth(app.Config.BasicAuthUser, app.Config.BasicAuthPass)
+	router.ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("delete status = %d, want %d, body = %s", w.Code, http.StatusOK, w.Body.String())
+	}
+
+	// Content and thumb should now return 404
+	for _, path := range []string{"/api/images/content?name=apagar.png", "/api/images/thumb?name=apagar.png"} {
+		w = httptest.NewRecorder()
+		req = httptest.NewRequest(http.MethodGet, path, nil)
+		router.ServeHTTP(w, req)
+		if w.Code != http.StatusNotFound {
+			t.Fatalf("GET %s after delete = %d, want %d", path, w.Code, http.StatusNotFound)
+		}
+	}
+}

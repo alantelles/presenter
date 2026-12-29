@@ -136,3 +136,25 @@ func ContentPath(name string) (string, error) {
 	}
 	return path, nil
 }
+
+// Delete removes a saved image and its thumbnail (if present) from disk.
+func Delete(name string) error {
+	if err := validateName(name); err != nil {
+		return err
+	}
+	path := imagesDir() + name
+	exists, err := fsutil.PathExists(path)
+	if err != nil {
+		return err
+	}
+	if !exists {
+		return ErrNotFound
+	}
+	if err := os.Remove(path); err != nil {
+		return err
+	}
+	if err := os.Remove(thumbsDir() + thumbName(name)); err != nil && !os.IsNotExist(err) {
+		log.Printf("images: failed to remove thumbnail for %s: %v", name, err)
+	}
+	return nil
+}

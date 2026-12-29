@@ -34,6 +34,18 @@ export async function fetchImageList() {
     return body.images || [];
 }
 
+export async function deleteImage(name) {
+    const res = await fetch(withBasePath(`/api/images/${encodeURIComponent(name)}`), {
+        method: 'DELETE',
+        headers: { Authorization: getAuthHeader() }
+    });
+    if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.error || `Falha ao remover imagem (status ${res.status})`);
+    }
+    return res.json();
+}
+
 export async function uploadVideo(file) {
     const formData = new FormData();
     formData.append('files', file);
@@ -215,6 +227,50 @@ export function rewindVideo(seconds = 10) {
 
 export function restartVideo() {
     return sendVideoCommand('videoRestart');
+}
+
+export function playAudio(name = '') {
+    return sendVideoCommand('audioPlay', name);
+}
+
+export function pauseAudio() {
+    return sendVideoCommand('audioPause');
+}
+
+export function forwardAudio(seconds = 10) {
+    return sendVideoCommand('audioForward', String(seconds));
+}
+
+export function rewindAudio(seconds = 10) {
+    return sendVideoCommand('audioRewind', String(seconds));
+}
+
+export function seekAudio(seconds) {
+    return sendVideoCommand('audioSeek', String(seconds));
+}
+
+export function restartAudio() {
+    return sendVideoCommand('audioRestart');
+}
+
+export function stopAudio() {
+    return sendVideoCommand('audioStop');
+}
+
+export function setAudioVolume(volume) {
+    return sendVideoCommand('audioVolume', String(volume));
+}
+
+export function setAudioLoop(enabled) {
+    return sendVideoCommand('audioLoop', enabled ? 'true' : 'false');
+}
+
+export async function fetchLiveState() {
+    const res = await fetch(withBasePath('/api/live/state'));
+    if (!res.ok) {
+        return null;
+    }
+    return res.json();
 }
 
 export async function fetchDownloaderStatus() {

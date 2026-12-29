@@ -51,6 +51,7 @@ func TestRegisterImageRoutes(t *testing.T) {
 		{"GET", "/api/images"},
 		{"GET", "/api/images/content"},
 		{"GET", "/api/images/thumb"},
+		{"DELETE", "/api/images/:name"},
 	}
 	for _, r := range want {
 		assertRouteRegistered(t, router, r.method, r.path)

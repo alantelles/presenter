@@ -19,26 +19,50 @@ type TimerState struct {
 	ContentID       string `json:"contentId,omitempty"`
 }
 
+// AudioState holds the active audio track state for the live panel.
+type AudioState struct {
+	Name      string  `json:"name"`
+	Playing   bool    `json:"playing"`
+	Volume    float64 `json:"volume"`
+	Loop      bool    `json:"loop"`
+	ContentID string  `json:"contentId,omitempty"`
+}
+
+const liveClientTTL = 4 * time.Second
+
+type liveClient struct {
+	lastSeen time.Time
+	muted    bool
+}
+
 // LiveStateSnapshot is the JSON payload returned by GET /api/live/state and
 // state mutation endpoints.
 type LiveStateSnapshot struct {
 	BgVideoEnabled bool        `json:"bgVideoEnabled"`
 	Timer          *TimerState `json:"timer,omitempty"`
+	Audio          *AudioState `json:"audio,omitempty"`
+	LiveConnected  bool        `json:"liveConnected"`
+	LiveCount      int         `json:"liveCount"`
+	LiveAudioCount int         `json:"liveAudioCount"`
 	ServerNowMs    int64       `json:"serverNowMs"`
 }
 
-// LiveStateStore stores shared live-panel state (background video visibility
-// and countdown timer) independently from the transient command channel.
+// LiveStateStore stores shared live-panel state (background video visibility,
+// countdown timer, active audio playback, and active /live client heartbeats)
+// independently from the transient command channel.
 type LiveStateStore struct {
 	mu             sync.RWMutex
 	bgVideoEnabled bool
 	timer          *TimerState
+	audio          *AudioState
+	liveClients    map[string]liveClient
 }
 
 // NewLiveStateStore initializes LiveStateStore with background video enabled.
 func NewLiveStateStore() *LiveStateStore {
 	return &LiveStateStore{
 		bgVideoEnabled: true,
+		liveClients:    make(map[string]liveClient),
 	}
 }
 
@@ -51,20 +75,64 @@ func (s *LiveStateStore) pruneExpiredLocked(now time.Time) {
 	}
 }
 
-// Snapshot returns a copy of the current live state, clearing any expired timer.
+func (s *LiveStateStore) pruneLiveClientsLocked(now time.Time) {
+	cutoff := now.Add(-liveClientTTL)
+	for id, client := range s.liveClients {
+		if client.lastSeen.Before(cutoff) {
+			delete(s.liveClients, id)
+		}
+	}
+}
+
+// RecordLiveHeartbeat records a heartbeat from an active /live tab.
+func (s *LiveStateStore) RecordLiveHeartbeat(id string, muted bool, now time.Time) {
+	if id == "" {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.liveClients == nil {
+		s.liveClients = make(map[string]liveClient)
+	}
+	s.liveClients[id] = liveClient{
+		lastSeen: now,
+		muted:    muted,
+	}
+}
+
+// Snapshot returns a copy of the current live state, clearing any expired timer
+// or stale /live client heartbeats.
 func (s *LiveStateStore) Snapshot(now time.Time) LiveStateSnapshot {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.pruneExpiredLocked(now)
+	s.pruneLiveClientsLocked(now)
+
+	liveCount := len(s.liveClients)
+	liveAudioCount := 0
+	for _, client := range s.liveClients {
+		if !client.muted {
+			liveAudioCount++
+		}
+	}
 
 	var timerCopy *TimerState
 	if s.timer != nil {
 		copyVal := *s.timer
 		timerCopy = &copyVal
 	}
+	var audioCopy *AudioState
+	if s.audio != nil {
+		copyVal := *s.audio
+		audioCopy = &copyVal
+	}
 	return LiveStateSnapshot{
 		BgVideoEnabled: s.bgVideoEnabled,
 		Timer:          timerCopy,
+		Audio:          audioCopy,
+		LiveConnected:  liveCount > 0,
+		LiveCount:      liveCount,
+		LiveAudioCount: liveAudioCount,
 		ServerNowMs:    now.UnixMilli(),
 	}
 }
@@ -125,6 +193,60 @@ func (s *LiveStateStore) ApplyCommand(contentID, content string, now time.Time) 
 		}
 	case "limparCronometro":
 		s.ClearTimer()
+	case "audioPlay":
+		s.mu.Lock()
+		name := strings.TrimSpace(content)
+		if name != "" {
+			vol := 1.0
+			loop := false
+			if s.audio != nil {
+				vol = s.audio.Volume
+				loop = s.audio.Loop
+			}
+			s.audio = &AudioState{
+				Name:      name,
+				Playing:   true,
+				Volume:    vol,
+				Loop:      loop,
+				ContentID: contentID,
+			}
+		} else if s.audio != nil {
+			s.audio.Playing = true
+			s.audio.ContentID = contentID
+		}
+		s.mu.Unlock()
+	case "audioPause", "audioRestart":
+		s.mu.Lock()
+		if s.audio != nil {
+			s.audio.Playing = false
+			s.audio.ContentID = contentID
+		}
+		s.mu.Unlock()
+	case "audioStop":
+		s.mu.Lock()
+		s.audio = nil
+		s.mu.Unlock()
+	case "audioVolume":
+		if vol, err := strconv.ParseFloat(strings.TrimSpace(content), 64); err == nil {
+			if vol < 0 {
+				vol = 0
+			} else if vol > 1 {
+				vol = 1
+			}
+			s.mu.Lock()
+			if s.audio != nil {
+				s.audio.Volume = vol
+			}
+			s.mu.Unlock()
+		}
+	case "audioLoop":
+		val := strings.ToLower(strings.TrimSpace(content))
+		loop := val == "true" || val == "on" || val == "1"
+		s.mu.Lock()
+		if s.audio != nil {
+			s.audio.Loop = loop
+		}
+		s.mu.Unlock()
 	}
 }
 
@@ -139,7 +261,16 @@ type timerRequest struct {
 }
 
 func (a *App) getLiveState(c *gin.Context) {
-	c.JSON(http.StatusOK, a.LiveState.Snapshot(time.Now()))
+	now := time.Now()
+	if c.Query("client") == "live" {
+		id := strings.TrimSpace(c.Query("id"))
+		if id == "" {
+			id = c.ClientIP()
+		}
+		muted := c.Query("muted") == "true" || c.Query("muted") == "1"
+		a.LiveState.RecordLiveHeartbeat(id, muted, now)
+	}
+	c.JSON(http.StatusOK, a.LiveState.Snapshot(now))
 }
 
 func (a *App) setBgVideoState(c *gin.Context) {

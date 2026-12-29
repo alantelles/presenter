@@ -170,4 +170,72 @@ func TestLegacyCommandChannelUpdatesLiveState(t *testing.T) {
 	if snap := store.Snapshot(now); snap.Timer != nil {
 		t.Errorf("expected nil timer after limparCronometro, got %+v", snap.Timer)
 	}
+
+	store.ApplyCommand("audioPlay-4", "fundo.wav", now)
+	snap = store.Snapshot(now)
+	if snap.Audio == nil || snap.Audio.Name != "fundo.wav" || !snap.Audio.Playing || snap.Audio.Volume != 1.0 {
+		t.Fatalf("expected active audio fundo.wav, got %+v", snap.Audio)
+	}
+
+	store.ApplyCommand("audioVolume-5", "0.4", now)
+	store.ApplyCommand("audioLoop-6", "true", now)
+	store.ApplyCommand("audioPause-7", "", now)
+	snap = store.Snapshot(now)
+	if snap.Audio == nil || snap.Audio.Playing || snap.Audio.Volume != 0.4 || !snap.Audio.Loop {
+		t.Fatalf("expected paused looping audio at 0.4, got %+v", snap.Audio)
+	}
+
+	store.ApplyCommand("audioStop-8", "", now)
+	if snap := store.Snapshot(now); snap.Audio != nil {
+		t.Errorf("expected nil audio after audioStop, got %+v", snap.Audio)
+	}
+}
+
+func TestLiveClientHeartbeatAndExpiration(t *testing.T) {
+	store := NewLiveStateStore()
+	now := time.Unix(1700000000, 0)
+
+	snap := store.Snapshot(now)
+	if snap.LiveConnected || snap.LiveCount != 0 || snap.LiveAudioCount != 0 {
+		t.Fatalf("expected no live clients initially, got %+v", snap)
+	}
+
+	store.RecordLiveHeartbeat("tab-1", false, now)
+	store.RecordLiveHeartbeat("tab-2", true, now)
+
+	snap = store.Snapshot(now.Add(2 * time.Second))
+	if !snap.LiveConnected || snap.LiveCount != 2 || snap.LiveAudioCount != 1 {
+		t.Fatalf("expected 2 live clients (1 with audio), got %+v", snap)
+	}
+
+	// After TTL expires, both should be pruned
+	snap = store.Snapshot(now.Add(5 * time.Second))
+	if snap.LiveConnected || snap.LiveCount != 0 || snap.LiveAudioCount != 0 {
+		t.Fatalf("expected expired live clients to be pruned, got %+v", snap)
+	}
+}
+
+func TestGetLiveStateRecordsLiveHeartbeatQuery(t *testing.T) {
+	router, _ := newLiveStateTestRouter(t)
+
+	// Controller polling without client=live should NOT count as connected live tab
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/live/state", nil))
+	var snap LiveStateSnapshot
+	if err := json.Unmarshal(w.Body.Bytes(), &snap); err != nil {
+		t.Fatalf("decode failed: %v", err)
+	}
+	if snap.LiveConnected || snap.LiveCount != 0 {
+		t.Fatalf("expected LiveConnected=false without client=live, got %+v", snap)
+	}
+
+	// Live tab polling with client=live&id=abc&muted=false
+	w = httptest.NewRecorder()
+	router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/live/state?client=live&id=abc&muted=false", nil))
+	if err := json.Unmarshal(w.Body.Bytes(), &snap); err != nil {
+		t.Fatalf("decode failed: %v", err)
+	}
+	if !snap.LiveConnected || snap.LiveCount != 1 || snap.LiveAudioCount != 1 {
+		t.Fatalf("expected 1 live client with audio, got %+v", snap)
+	}
 }

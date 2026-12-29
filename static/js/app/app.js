@@ -104,6 +104,7 @@ document.addEventListener('DOMContentLoaded', () => {
             mediaApi?.syncLiveContent(current);
             if (liveState) {
                 songsApi?.syncLiveState(liveState);
+                mediaApi?.syncLiveState(liveState);
             }
         } catch {
             // ignore transient polling errors

@@ -227,7 +227,8 @@ table {
       Your browser does not support the video tag.
       </video>
     <video id="live-media-video" playsinline></video>
-    <div id="audio-unlock-banner">Clique aqui ou na tela para ativar o som do vídeo</div>
+    <audio id="live-media-audio" preload="auto"></audio>
+    <div id="audio-unlock-banner">Clique aqui ou na tela para ativar o som</div>
     <div class="loaded loading" id="status">
         _
     </div>
@@ -297,9 +298,18 @@ table {
         }
         function unlockAudio() {
             const liveVideo = document.getElementById('live-media-video');
+            const liveAudio = document.getElementById('live-media-audio');
             if (liveVideo && !isMutedDisplay() && liveVideo.muted) {
                 liveVideo.muted = false;
-                liveVideo.play().catch(e => console.warn('Play on unlock error:', e));
+                if (liveVideo.getAttribute('src')) {
+                    liveVideo.play().catch(e => console.warn('Play on unlock error:', e));
+                }
+            }
+            if (liveAudio && !isMutedDisplay() && liveAudio.muted) {
+                liveAudio.muted = false;
+                if (liveAudio.getAttribute('src')) {
+                    liveAudio.play().catch(e => console.warn('Audio play on unlock error:', e));
+                }
             }
             hideAudioUnlockBanner();
         }
@@ -519,6 +529,122 @@ table {
             } else {
                 limparCronometro();
             }
+            syncLiveAudioFromState(liveState.audio);
+        }
+        function getLiveAudioEl() {
+            return document.getElementById('live-media-audio');
+        }
+        function playLiveAudioElement(a) {
+            if (!a) return;
+            a.muted = isMutedDisplay();
+            a.play().catch(err => {
+                console.warn('audioPlay error:', err);
+                if (!isMutedDisplay()) {
+                    a.muted = true;
+                    a.play().catch(e => console.warn(e));
+                    showAudioUnlockBanner();
+                }
+            });
+        }
+        function syncLiveAudioFromState(audioState) {
+            const a = getLiveAudioEl();
+            if (!a) return;
+            if (!audioState || !audioState.name) {
+                if (a.getAttribute('src')) {
+                    a.pause();
+                    a.removeAttribute('src');
+                    a.load();
+                }
+                return;
+            }
+            const expectedSrc = withBasePath('/api/audios/content?name=' + encodeURIComponent(audioState.name));
+            const needsNewSrc = !a.dataset.audioName || a.dataset.audioName !== audioState.name;
+            if (typeof audioState.volume === 'number') {
+                a.volume = Math.max(0, Math.min(1, audioState.volume));
+            }
+            if (typeof audioState.loop === 'boolean') {
+                a.loop = audioState.loop;
+            }
+            a.muted = isMutedDisplay();
+            if (needsNewSrc) {
+                a.dataset.audioName = audioState.name;
+                a.src = expectedSrc;
+                a.load();
+                if (audioState.playing) {
+                    playLiveAudioElement(a);
+                }
+            }
+        }
+        function audioPlay(data) {
+            const a = getLiveAudioEl();
+            if (!a) return;
+            const name = data && data.content ? data.content.trim() : '';
+            if (name && a.dataset.audioName !== name) {
+                a.dataset.audioName = name;
+                a.src = withBasePath('/api/audios/content?name=' + encodeURIComponent(name));
+                a.load();
+            } else if (a.ended) {
+                a.currentTime = 0;
+            }
+            if (a.getAttribute('src')) {
+                playLiveAudioElement(a);
+            }
+        }
+        function audioPause() {
+            const a = getLiveAudioEl();
+            if (a) a.pause();
+        }
+        function audioForward(data) {
+            const a = getLiveAudioEl();
+            if (a) {
+                const skip = (data && data.content && !isNaN(parseFloat(data.content))) ? parseFloat(data.content) : 10;
+                const target = a.currentTime + skip;
+                a.currentTime = (a.duration && !isNaN(a.duration)) ? Math.min(a.duration, target) : target;
+            }
+        }
+        function audioRewind(data) {
+            const a = getLiveAudioEl();
+            if (a) {
+                const skip = (data && data.content && !isNaN(parseFloat(data.content))) ? parseFloat(data.content) : 10;
+                a.currentTime = Math.max(0, a.currentTime - skip);
+            }
+        }
+        function audioSeek(data) {
+            const a = getLiveAudioEl();
+            if (a && data && data.content) {
+                const pos = parseFloat(data.content);
+                if (!isNaN(pos)) a.currentTime = Math.max(0, pos);
+            }
+        }
+        function audioRestart() {
+            const a = getLiveAudioEl();
+            if (a) {
+                a.currentTime = 0;
+                a.pause();
+            }
+        }
+        function audioStop() {
+            const a = getLiveAudioEl();
+            if (a) {
+                a.pause();
+                a.removeAttribute('src');
+                delete a.dataset.audioName;
+                a.load();
+            }
+        }
+        function audioVolume(data) {
+            const a = getLiveAudioEl();
+            if (a && data && data.content !== undefined) {
+                const vol = parseFloat(data.content);
+                if (!isNaN(vol)) a.volume = Math.max(0, Math.min(1, vol));
+            }
+        }
+        function audioLoop(data) {
+            const a = getLiveAudioEl();
+            if (a && data && data.content !== undefined) {
+                const val = String(data.content).toLowerCase().trim();
+                a.loop = val === 'true' || val === 'on' || val === '1';
+            }
         }
         function videoPlay() {
             const v = document.getElementById('live-media-video');
@@ -592,6 +718,15 @@ table {
             'videoRestart': videoRestart,
             'restartVideo': videoRestart,
             'videoInicio': videoRestart,
+            'audioPlay': audioPlay,
+            'audioPause': audioPause,
+            'audioForward': audioForward,
+            'audioRewind': audioRewind,
+            'audioSeek': audioSeek,
+            'audioRestart': audioRestart,
+            'audioStop': audioStop,
+            'audioVolume': audioVolume,
+            'audioLoop': audioLoop,
         };
         function processCommandData(data) {
             if (data.contentId === lastCommandId) {
@@ -619,6 +754,11 @@ table {
             const params = new URLSearchParams(window.location.search);
 
             const providersByUrl = params.getAll('providers');
+            let liveClientId = window.sessionStorage.getItem('presenterLiveClientId');
+            if (!liveClientId) {
+                liveClientId = `live-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+                window.sessionStorage.setItem('presenterLiveClientId', liveClientId);
+            }
 
             async function getProvidersData() {
                 const status = document.getElementById('status');         
@@ -635,9 +775,10 @@ table {
                     ));
                     const providerIds = streams.map(stream => `providerId=${stream}`).join('&');
                     const url = `/api/content?${providerIds}`;
+                    const stateUrl = `/api/live/state?client=live&id=${encodeURIComponent(liveClientId)}&muted=${isMutedDisplay() ? 'true' : 'false'}`;
                     const [contentRes, stateRes] = await Promise.all([
                         fetch(withBasePath(url)),
-                        fetch(withBasePath('/api/live/state'))
+                        fetch(withBasePath(stateUrl))
                     ]);
                     if (!contentRes.ok) {
                         throw new Error(`HTTP error! status: ${contentRes.status}`);

@@ -976,6 +976,39 @@
             font-size: 15px;
         }
 
+        .live-connection-banner {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            flex-wrap: wrap;
+            padding: 12px 18px;
+            margin-bottom: 18px;
+            border-radius: var(--radius-md);
+            font-size: 14px;
+            font-weight: 600;
+            border: 1px solid var(--border-color);
+            background: var(--bg-surface);
+        }
+
+        .live-connection-banner.is-offline {
+            background: rgba(220, 38, 38, 0.14);
+            border-color: rgba(239, 68, 68, 0.7);
+            color: #fca5a5;
+        }
+
+        .live-connection-banner.is-muted {
+            background: rgba(217, 119, 6, 0.14);
+            border-color: rgba(245, 158, 11, 0.65);
+            color: #fcd34d;
+        }
+
+        .live-connection-banner.is-online {
+            background: rgba(22, 163, 74, 0.12);
+            border-color: rgba(74, 222, 128, 0.45);
+            color: #86efac;
+        }
+
         /* Responsividade para Celulares e Tablets */
         @media (max-width: 768px) {
             body {
@@ -1221,6 +1254,10 @@
         </script>
     </header>
 
+    <div class="live-connection-banner is-offline" id="live-connection-banner" style="display: none;">
+        <span id="live-connection-text"></span>
+    </div>
+
     <!-- Staging / Selection Panel -->
     <section class="selection-panel" id="selection-panel">
         <div class="selection-info-group">
@@ -1294,15 +1331,15 @@
         </div>
     </section>
 
-    <!-- Local Audio Player Controller (plays only in this controller tab) -->
+    <!-- Audio Player Controller (controls audio played on /live) -->
     <section class="audio-control-panel" id="audio-control-panel">
         <div class="video-panel-header">
             <div class="video-panel-title">
-                <span>🔊 Player de Áudio Local (Controlador) <span class="audio-local-hint">— toca apenas nesta aba, não vai para o telão</span></span>
+                <span>🔊 Controle de Áudio (No Telão) <span class="audio-local-hint">— toca na tela /live, sem precisar de saída de áudio aqui</span></span>
                 <span class="status-badge idle" id="audio-status-badge">Parado</span>
             </div>
             <div class="current-video-display" id="current-audio-display">
-                <span>Nenhum áudio selecionado para reprodução local.</span>
+                <span>Nenhum áudio em reprodução no telão.</span>
             </div>
         </div>
 
@@ -1325,10 +1362,10 @@
         </div>
 
         <div class="video-controls-row">
-            <button id="btn-audio-play" class="btn btn-success" title="Iniciar ou retomar áudio local" disabled>
+            <button id="btn-audio-play" class="btn btn-success" title="Iniciar ou retomar áudio no telão" disabled>
                 ▶ Reproduzir
             </button>
-            <button id="btn-audio-pause" class="btn btn-warning" title="Pausar áudio local" disabled>
+            <button id="btn-audio-pause" class="btn btn-warning" title="Pausar áudio no telão" disabled>
                 ⏸ Pausar
             </button>
             <button id="btn-audio-rewind" class="btn btn-secondary" title="Voltar 10 segundos no áudio" disabled>
@@ -1337,10 +1374,10 @@
             <button id="btn-audio-forward" class="btn btn-primary" title="Avançar 10 segundos no áudio" disabled>
                 ⏩ Avançar +10s
             </button>
-            <button id="btn-audio-restart" class="btn btn-secondary" title="Reiniciar áudio do início (0:00)" disabled>
+            <button id="btn-audio-restart" class="btn btn-secondary" title="Reiniciar áudio do início (0:00) e pausar" disabled>
                 ⏮ Do Início
             </button>
-            <button id="btn-audio-stop" class="btn btn-danger" title="Parar áudio local" disabled>
+            <button id="btn-audio-stop" class="btn btn-danger" title="Parar áudio no telão" disabled>
                 ⏹ Parar Áudio
             </button>
         </div>
@@ -1356,8 +1393,6 @@
                 <span>🔁 Repetir continuamente</span>
             </label>
         </div>
-
-        <audio id="local-audio-player" preload="metadata"></audio>
     </section>
 
     <!-- URL Video Downloader Section -->

@@ -82,3 +82,21 @@ func getImageThumb(c *gin.Context) {
 	}
 	c.File(path)
 }
+
+// deleteImage deletes an uploaded image (and its thumbnail) by name.
+func deleteImage(c *gin.Context) {
+	name := c.Param("name")
+	if name == "" {
+		name = c.Query("name")
+	}
+	err := images.Delete(name)
+	if err != nil {
+		status := http.StatusBadRequest
+		if errors.Is(err, images.ErrNotFound) {
+			status = http.StatusNotFound
+		}
+		c.JSON(status, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"message": "OK"})
+}

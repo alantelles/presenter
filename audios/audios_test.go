@@ -101,3 +101,28 @@ func TestSaveChunkAssemblesFile(t *testing.T) {
 		t.Fatalf("assembled bytes = %q, want %q", got, want)
 	}
 }
+
+func TestSaveWavLowerAndUpperCaseExtensions(t *testing.T) {
+	withTempBasePath(t)
+
+	wavData := append([]byte("RIFF\x24\x00\x00\x00WAVEfmt "), make([]byte, 32)...)
+
+	for _, name := range []string{"teste.wav", "TESTE.WAV", "sem-header.WAV"} {
+		payload := wavData
+		if name == "sem-header.WAV" {
+			payload = []byte("non-standard-wav-payload")
+		}
+		saved, err := Save(name, bytes.NewReader(payload))
+		if err != nil {
+			t.Fatalf("Save(%q) failed: %v", name, err)
+		}
+		if saved != name {
+			t.Fatalf("Save(%q) = %q, want %q", name, saved, name)
+		}
+	}
+
+	// Also verify chunked upload accepts .WAV
+	if _, done, err := SaveChunk("up-wav", "grande.WAV", 0, 1, bytes.NewReader(wavData)); err != nil || !done {
+		t.Fatalf("SaveChunk(.WAV) = (done=%v, err=%v), want (true, nil)", done, err)
+	}
+}

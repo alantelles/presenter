@@ -1,6 +1,7 @@
 import {
     uploadImage,
     fetchImageList,
+    deleteImage,
     uploadVideo,
     fetchVideoList,
     deleteVideo,
@@ -11,11 +12,21 @@ import {
     emitVideoContent,
     clearMainContent,
     fetchCurrentContent,
+    fetchLiveState,
     playVideo,
     pauseVideo,
     forwardVideo,
     rewindVideo,
     restartVideo,
+    playAudio,
+    pauseAudio,
+    forwardAudio,
+    rewindAudio,
+    seekAudio,
+    restartAudio,
+    stopAudio,
+    setAudioVolume,
+    setAudioLoop,
     thumbUrl,
     videoContentUrl,
     audioContentUrl,
@@ -46,9 +57,44 @@ function showToast(message, duration = 3000) {
     }, duration);
 }
 
+function updateLiveConnectionBanner(liveState) {
+    const banner = document.getElementById('live-connection-banner');
+    const text = document.getElementById('live-connection-text');
+    if (!banner || !text || !liveState) return;
+
+    const count = Number(liveState.liveCount || 0);
+    const audioCount = Number(liveState.liveAudioCount || 0);
+    banner.style.display = 'flex';
+    banner.classList.remove('is-offline', 'is-muted', 'is-online');
+
+    if (count === 0) {
+        banner.classList.add('is-offline');
+        text.textContent = '⚠️ Nenhuma aba /live conectada. Abra o Telão para exibir mídias e reproduzir áudio.';
+    } else if (audioCount === 0) {
+        banner.classList.add('is-muted');
+        text.textContent = `🔇 Telão conectado (${count} ${count === 1 ? 'aba' : 'abas'}), mas todas estão silenciadas (muted).`;
+    } else {
+        banner.classList.add('is-online');
+        text.textContent = `🟢 Telão conectado (${count} ${count === 1 ? 'aba' : 'abas'}, ${audioCount} com áudio).`;
+    }
+}
+
 async function loadCurrentContent() {
     try {
-        state.currentMain = await fetchCurrentContent();
+        const [main, liveState] = await Promise.all([
+            fetchCurrentContent(),
+            fetchLiveState().catch(() => null),
+        ]);
+        state.currentMain = main;
+        if (liveState) {
+            updateLiveConnectionBanner(liveState);
+            if (liveState.audio) {
+                await syncRemoteAudioState(liveState.audio);
+            } else if (audioState.audioName) {
+                resetAudioState();
+                updateAudioControlBar();
+            }
+        }
         updateVideoControlBar();
         updateActiveCardHighlight();
     } catch (e) {
@@ -235,14 +281,14 @@ function updateSelectionBar() {
             ? 'Vídeo Selecionado'
             : (isAudio ? 'Áudio Selecionado' : 'Imagem Selecionada');
         display.innerHTML = isAudio
-            ? `<span>Pronto para tocar aqui (Controlador):</span> <span class="selected-name">${escapeHtml(state.selectedItem.name)}</span>`
+            ? `<span>Pronto para tocar no telão (/live):</span> <span class="selected-name">${escapeHtml(state.selectedItem.name)}</span>`
             : `<span>Pronto para exibir:</span> <span class="selected-name">${escapeHtml(state.selectedItem.name)}</span>`;
 
         goLiveBtn.disabled = false;
         goLiveBtn.className = 'btn btn-primary';
         goLiveBtn.innerHTML = isVideo
             ? '▶ Dar o Play no Vídeo'
-            : (isAudio ? '🔊 Tocar Áudio Aqui' : '🖼️ Exibir Imagem no Telão');
+            : (isAudio ? '🔊 Tocar Áudio no Telão' : '🖼️ Exibir Imagem no Telão');
         clearBtn.style.display = 'inline-flex';
     } else {
         panel.classList.remove('has-selection');
@@ -261,7 +307,7 @@ function updateActiveCardHighlight() {
         const type = card.dataset.type;
         const name = card.dataset.name;
         const isLive = type !== 'AUDIO' && state.currentMain && state.currentMain.type === type && state.currentMain.content === name;
-        const isAudioActive = type === 'AUDIO' && localAudioState.audioName === name;
+        const isAudioActive = type === 'AUDIO' && audioState.audioName === name;
         const isSelected = state.selectedItem && state.selectedItem.type === type && state.selectedItem.name === name;
 
         // Destaque de No Ar (Live)
@@ -291,7 +337,7 @@ function updateActiveCardHighlight() {
                 audioTag.className = 'audio-live-tag';
                 card.querySelector('.media-thumb-container').appendChild(audioTag);
             }
-            audioTag.textContent = localAudioState.isPlaying ? '🔊 TOCANDO' : '⏸ PAUSADO';
+            audioTag.textContent = audioState.isPlaying ? '🔊 NO AR' : '⏸ PAUSADO';
         } else {
             card.classList.remove('is-audio-active');
             const audioTag = card.querySelector('.audio-live-tag');
@@ -520,38 +566,39 @@ function renderGallery() {
         });
         actions.appendChild(actionBtn);
 
-        if (isVideo || isAudio) {
-            const delBtn = document.createElement('button');
-            delBtn.className = 'btn-card-delete';
-            delBtn.title = isAudio ? 'Excluir áudio' : 'Excluir vídeo';
-            delBtn.innerHTML = '🗑️';
-            delBtn.addEventListener('click', async (e) => {
-                e.stopPropagation();
-                const label = isAudio ? 'áudio' : 'vídeo';
-                if (confirm(`Deseja realmente excluir o ${label} "${item.name}"?`)) {
-                    try {
-                        if (isAudio) {
-                            await deleteAudio(item.name);
-                            if (localAudioState.audioName === item.name) {
-                                stopLocalAudio();
-                            }
-                            showToast(`Áudio "${item.name}" excluído.`);
-                        } else {
-                            await deleteVideo(item.name);
-                            showToast(`Vídeo "${item.name}" excluído.`);
+        const delBtn = document.createElement('button');
+        delBtn.className = 'btn-card-delete';
+        delBtn.title = isAudio ? 'Excluir áudio' : (isVideo ? 'Excluir vídeo' : 'Excluir imagem');
+        delBtn.innerHTML = '🗑️';
+        delBtn.addEventListener('click', async (e) => {
+            e.stopPropagation();
+            const label = isAudio ? 'áudio' : (isVideo ? 'vídeo' : 'imagem');
+            if (confirm(`Deseja realmente excluir ${isAudio || isVideo ? 'o' : 'a'} ${label} "${item.name}"?`)) {
+                try {
+                    if (isAudio) {
+                        await deleteAudio(item.name);
+                        if (audioState.audioName === item.name) {
+                            await stopRemoteAudio();
                         }
-                        if (state.selectedItem && state.selectedItem.name === item.name && state.selectedItem.type === item.type) {
-                            clearSelection();
-                        }
-                        await loadMediaData();
-                        await loadCurrentContent();
-                    } catch (err) {
-                        showToast('Erro ao excluir: ' + err.message);
+                        showToast(`Áudio "${item.name}" excluído.`);
+                    } else if (isVideo) {
+                        await deleteVideo(item.name);
+                        showToast(`Vídeo "${item.name}" excluído.`);
+                    } else {
+                        await deleteImage(item.name);
+                        showToast(`Imagem "${item.name}" excluída.`);
                     }
+                    if (state.selectedItem && state.selectedItem.name === item.name && state.selectedItem.type === item.type) {
+                        clearSelection();
+                    }
+                    await loadMediaData();
+                    await loadCurrentContent();
+                } catch (err) {
+                    showToast('Erro ao excluir: ' + err.message);
                 }
-            });
-            actions.appendChild(delBtn);
-        }
+            }
+        });
+        actions.appendChild(delBtn);
 
         info.appendChild(actions);
 
@@ -572,7 +619,7 @@ function renderGallery() {
 async function triggerGoLive(item) {
     if (!item) return;
     if (item.type === 'AUDIO') {
-        await playLocalAudio(item.name);
+        await playRemoteAudio(item.name);
         return;
     }
     try {
@@ -907,20 +954,102 @@ function setupNavLinks() {
     });
 }
 
-const localAudioState = {
+const audioState = {
     audioName: null,
     isPlaying: false,
     currentTime: 0,
     duration: 0,
+    volume: 1,
+    loop: false,
+    lastTick: null,
+    intervalId: null,
 };
 
-function getAudioElement() {
-    return document.getElementById('local-audio-player');
+function startAudioTicker() {
+    if (audioState.intervalId) return;
+    audioState.lastTick = performance.now();
+    audioState.intervalId = setInterval(() => {
+        const now = performance.now();
+        const delta = (now - audioState.lastTick) / 1000;
+        audioState.lastTick = now;
+
+        if (audioState.isPlaying) {
+            audioState.currentTime += delta;
+            if (audioState.duration > 0 && audioState.currentTime >= audioState.duration) {
+                if (audioState.loop) {
+                    audioState.currentTime = audioState.currentTime % audioState.duration;
+                } else {
+                    audioState.currentTime = audioState.duration;
+                    audioState.isPlaying = false;
+                }
+            }
+            updateAudioTimerDisplay();
+            if (!audioState.isPlaying) {
+                updateAudioControlBar();
+            }
+        }
+    }, 250);
+}
+
+function stopAudioTicker() {
+    if (audioState.intervalId) {
+        clearInterval(audioState.intervalId);
+        audioState.intervalId = null;
+    }
+}
+
+function resetAudioState() {
+    audioState.audioName = null;
+    audioState.isPlaying = false;
+    audioState.currentTime = 0;
+    audioState.duration = 0;
+    stopAudioTicker();
+}
+
+function fetchAudioDuration(audioName) {
+    return new Promise((resolve) => {
+        const probe = new Audio();
+        probe.preload = 'metadata';
+        probe.src = audioContentUrl(audioName);
+        probe.onloadedmetadata = () => resolve(isNaN(probe.duration) ? 0 : probe.duration);
+        probe.onerror = () => resolve(0);
+    });
+}
+
+async function syncRemoteAudioState(remote) {
+    const prevName = audioState.audioName;
+    audioState.audioName = remote.name;
+    audioState.isPlaying = Boolean(remote.playing);
+    audioState.volume = typeof remote.volume === 'number' ? remote.volume : 1;
+    audioState.loop = Boolean(remote.loop);
+
+    const volSlider = document.getElementById('audio-volume');
+    const volLabel = document.getElementById('audio-volume-label');
+    const loopToggle = document.getElementById('audio-loop-toggle');
+    if (volSlider && document.activeElement !== volSlider) {
+        const pct = Math.round(audioState.volume * 100);
+        volSlider.value = String(pct);
+        if (volLabel) volLabel.textContent = `${pct}%`;
+    }
+    if (loopToggle) {
+        loopToggle.checked = audioState.loop;
+    }
+
+    if (prevName !== remote.name) {
+        audioState.currentTime = 0;
+        audioState.duration = await fetchAudioDuration(remote.name);
+    }
+
+    if (audioState.isPlaying) {
+        audioState.lastTick = performance.now();
+        startAudioTicker();
+    }
+    updateAudioControlBar();
 }
 
 function updateAudioTimerDisplay() {
-    const cur = localAudioState.currentTime || 0;
-    const dur = localAudioState.duration || 0;
+    const cur = audioState.currentTime || 0;
+    const dur = audioState.duration || 0;
     const rem = Math.max(0, dur - cur);
 
     const curEl = document.getElementById('ctrl-audio-current');
@@ -944,7 +1073,7 @@ function updateAudioControlBar() {
     const badge = document.getElementById('audio-status-badge');
     const display = document.getElementById('current-audio-display');
     const timerRow = document.getElementById('audio-timer-row');
-    const hasAudio = Boolean(localAudioState.audioName);
+    const hasAudio = Boolean(audioState.audioName);
 
     const audioButtons = panel.querySelectorAll('.video-controls-row .btn');
     audioButtons.forEach(btn => {
@@ -953,12 +1082,12 @@ function updateAudioControlBar() {
 
     if (hasAudio) {
         panel.classList.add('active');
-        display.innerHTML = `<span>Áudio carregado:</span> <span class="current-video-name">${escapeHtml(localAudioState.audioName)}</span>`;
+        display.innerHTML = `<span>Áudio no telão (/live):</span> <span class="current-video-name">${escapeHtml(audioState.audioName)}</span>`;
         if (timerRow) timerRow.style.display = 'block';
 
-        if (localAudioState.isPlaying) {
+        if (audioState.isPlaying) {
             badge.className = 'status-badge live';
-            badge.textContent = 'TOCANDO';
+            badge.textContent = 'NO AR';
         } else {
             badge.className = 'status-badge paused';
             badge.textContent = 'PAUSADO';
@@ -968,163 +1097,129 @@ function updateAudioControlBar() {
         badge.className = 'status-badge idle';
         badge.textContent = 'Parado';
         if (timerRow) timerRow.style.display = 'none';
-        display.innerHTML = '<span>Nenhum áudio selecionado para reprodução local.</span>';
+        display.innerHTML = '<span>Nenhum áudio em reprodução no telão.</span>';
     }
 
     updateAudioTimerDisplay();
     updateActiveCardHighlight();
 }
 
-async function playLocalAudio(name) {
-    const audioEl = getAudioElement();
-    if (!audioEl || !name) return;
-
-    if (localAudioState.audioName !== name) {
-        localAudioState.audioName = name;
-        localAudioState.currentTime = 0;
-        localAudioState.duration = 0;
-        audioEl.src = audioContentUrl(name);
+async function playRemoteAudio(name) {
+    if (!name) return;
+    if (audioState.audioName !== name) {
+        audioState.audioName = name;
+        audioState.currentTime = 0;
+        audioState.duration = await fetchAudioDuration(name);
+    } else if (audioState.duration > 0 && audioState.currentTime >= audioState.duration) {
+        audioState.currentTime = 0;
     }
+    audioState.isPlaying = true;
+    audioState.lastTick = performance.now();
+    startAudioTicker();
+    updateAudioControlBar();
 
     try {
-        await audioEl.play();
-        localAudioState.isPlaying = true;
-        showToast(`🔊 Tocando áudio "${name}" aqui no controlador.`);
+        await playAudio(name);
+        await setAudioVolume(audioState.volume);
+        await setAudioLoop(audioState.loop);
+        showToast(`🔊 Áudio "${name}" enviado para o telão (/live)!`);
     } catch (err) {
-        localAudioState.isPlaying = false;
-        if (err && err.name === 'NotAllowedError') {
-            showToast('Clique em "▶ Reproduzir" no Player de Áudio para confirmar a reprodução.');
-        } else {
-            showToast('Erro ao reproduzir áudio: ' + (err?.message || err));
-        }
+        showToast('Erro ao enviar comando de áudio: ' + (err?.message || err));
     }
-    updateAudioControlBar();
 }
 
-function stopLocalAudio() {
-    const audioEl = getAudioElement();
-    if (audioEl) {
-        audioEl.pause();
-        audioEl.removeAttribute('src');
-        audioEl.load();
-    }
-    localAudioState.audioName = null;
-    localAudioState.isPlaying = false;
-    localAudioState.currentTime = 0;
-    localAudioState.duration = 0;
+async function stopRemoteAudio() {
+    resetAudioState();
     updateAudioControlBar();
+    await stopAudio();
 }
 
-function setupLocalAudioPlayer() {
-    const audioEl = getAudioElement();
-    if (!audioEl) return;
-
+function setupRemoteAudioPlayer() {
     const volSlider = document.getElementById('audio-volume');
     const volLabel = document.getElementById('audio-volume-label');
     const loopToggle = document.getElementById('audio-loop-toggle');
     const track = document.getElementById('audio-timer-track');
 
-    audioEl.addEventListener('loadedmetadata', () => {
-        localAudioState.duration = isNaN(audioEl.duration) ? 0 : audioEl.duration;
-        updateAudioTimerDisplay();
-    });
-
-    audioEl.addEventListener('timeupdate', () => {
-        localAudioState.currentTime = audioEl.currentTime || 0;
-        if (!isNaN(audioEl.duration) && audioEl.duration > 0) {
-            localAudioState.duration = audioEl.duration;
-        }
-        updateAudioTimerDisplay();
-    });
-
-    audioEl.addEventListener('play', () => {
-        localAudioState.isPlaying = true;
-        updateAudioControlBar();
-    });
-
-    audioEl.addEventListener('pause', () => {
-        localAudioState.isPlaying = false;
-        updateAudioControlBar();
-    });
-
-    audioEl.addEventListener('ended', () => {
-        if (!audioEl.loop) {
-            localAudioState.isPlaying = false;
-            localAudioState.currentTime = localAudioState.duration;
-            updateAudioControlBar();
-        }
-    });
-
-    audioEl.addEventListener('error', () => {
-        localAudioState.isPlaying = false;
-        showToast('Não foi possível carregar o arquivo de áudio.');
-        updateAudioControlBar();
-    });
-
     document.getElementById('btn-audio-play')?.addEventListener('click', async () => {
-        if (!localAudioState.audioName) return;
-        if (localAudioState.duration > 0 && audioEl.currentTime >= localAudioState.duration) {
-            audioEl.currentTime = 0;
+        if (!audioState.audioName) return;
+        if (audioState.duration > 0 && audioState.currentTime >= audioState.duration) {
+            audioState.currentTime = 0;
         }
-        try {
-            await audioEl.play();
-        } catch (err) {
-            showToast('Erro ao reproduzir áudio: ' + (err?.message || err));
-        }
-    });
-
-    document.getElementById('btn-audio-pause')?.addEventListener('click', () => {
-        audioEl.pause();
-    });
-
-    document.getElementById('btn-audio-rewind')?.addEventListener('click', () => {
-        audioEl.currentTime = Math.max(0, (audioEl.currentTime || 0) - 10);
-        localAudioState.currentTime = audioEl.currentTime;
-        updateAudioTimerDisplay();
-    });
-
-    document.getElementById('btn-audio-forward')?.addEventListener('click', () => {
-        const dur = audioEl.duration || localAudioState.duration || 0;
-        audioEl.currentTime = Math.min(dur, (audioEl.currentTime || 0) + 10);
-        localAudioState.currentTime = audioEl.currentTime;
-        updateAudioTimerDisplay();
-    });
-
-    document.getElementById('btn-audio-restart')?.addEventListener('click', () => {
-        audioEl.pause();
-        audioEl.currentTime = 0;
-        localAudioState.currentTime = 0;
-        localAudioState.isPlaying = false;
+        audioState.isPlaying = true;
+        audioState.lastTick = performance.now();
+        startAudioTicker();
         updateAudioControlBar();
+        await playAudio();
+        showToast('▶ Comando enviado: Reproduzir áudio no telão');
     });
 
-    document.getElementById('btn-audio-stop')?.addEventListener('click', () => {
-        stopLocalAudio();
-        showToast('⏹ Áudio local parado.');
+    document.getElementById('btn-audio-pause')?.addEventListener('click', async () => {
+        audioState.isPlaying = false;
+        updateAudioControlBar();
+        await pauseAudio();
+        showToast('⏸ Comando enviado: Pausar áudio no telão');
+    });
+
+    document.getElementById('btn-audio-rewind')?.addEventListener('click', async () => {
+        audioState.currentTime = Math.max(0, (audioState.currentTime || 0) - 10);
+        audioState.lastTick = performance.now();
+        updateAudioTimerDisplay();
+        await rewindAudio(10);
+        showToast('⏪ Comando enviado: Voltar áudio -10s');
+    });
+
+    document.getElementById('btn-audio-forward')?.addEventListener('click', async () => {
+        const dur = audioState.duration || 0;
+        audioState.currentTime = dur > 0 ? Math.min(dur, (audioState.currentTime || 0) + 10) : (audioState.currentTime || 0) + 10;
+        audioState.lastTick = performance.now();
+        updateAudioTimerDisplay();
+        await forwardAudio(10);
+        showToast('⏩ Comando enviado: Avançar áudio +10s');
+    });
+
+    document.getElementById('btn-audio-restart')?.addEventListener('click', async () => {
+        audioState.currentTime = 0;
+        audioState.isPlaying = false;
+        updateAudioControlBar();
+        await restartAudio();
+        showToast('⏮ Áudio reiniciado no início (0:00) e pausado.');
+    });
+
+    document.getElementById('btn-audio-stop')?.addEventListener('click', async () => {
+        await stopRemoteAudio();
+        showToast('⏹ Áudio parado no telão.');
     });
 
     if (track) {
-        track.addEventListener('click', (e) => {
-            if (!localAudioState.audioName || !localAudioState.duration) return;
+        track.addEventListener('click', async (e) => {
+            if (!audioState.audioName || !audioState.duration) return;
             const rect = track.getBoundingClientRect();
             const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-            audioEl.currentTime = ratio * localAudioState.duration;
-            localAudioState.currentTime = audioEl.currentTime;
+            const target = ratio * audioState.duration;
+            audioState.currentTime = target;
+            audioState.lastTick = performance.now();
             updateAudioTimerDisplay();
+            await seekAudio(target.toFixed(1));
         });
     }
 
     if (volSlider) {
+        let volTimer = null;
         volSlider.addEventListener('input', () => {
             const val = Number(volSlider.value);
-            audioEl.volume = Math.max(0, Math.min(1, val / 100));
+            audioState.volume = Math.max(0, Math.min(1, val / 100));
             if (volLabel) volLabel.textContent = `${val}%`;
+            clearTimeout(volTimer);
+            volTimer = setTimeout(() => {
+                setAudioVolume(audioState.volume);
+            }, 120);
         });
     }
 
     if (loopToggle) {
-        loopToggle.addEventListener('change', () => {
-            audioEl.loop = loopToggle.checked;
+        loopToggle.addEventListener('change', async () => {
+            audioState.loop = loopToggle.checked;
+            await setAudioLoop(audioState.loop);
         });
     }
 
@@ -1136,7 +1231,7 @@ document.addEventListener('DOMContentLoaded', () => {
     setupUploadAndDropZone();
     setupUrlDownloader();
     setupControlButtons();
-    setupLocalAudioPlayer();
+    setupRemoteAudioPlayer();
     setupTabsAndSearch();
     loadMediaData();
     loadCurrentContent();
