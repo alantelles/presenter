@@ -71,7 +71,8 @@ export function initMediaTab({ showToast, onContentChanged, onClearAll }) {
         searchQuery: '',
         currentMain: null,
         selectedItem: null,
-        downloaderAvailable: false
+        downloaderAvailable: false,
+        liveConnected: false
     };
 
     const playback = {
@@ -101,6 +102,9 @@ export function initMediaTab({ showToast, onContentChanged, onClearAll }) {
 
         const count = Number(liveState.liveCount || 0);
         const audioCount = Number(liveState.liveAudioCount || 0);
+        const wasConnected = state.liveConnected;
+        state.liveConnected = count > 0;
+
         banner.style.display = 'flex';
         banner.classList.remove('is-offline', 'is-muted', 'is-online');
 
@@ -113,6 +117,13 @@ export function initMediaTab({ showToast, onContentChanged, onClearAll }) {
         } else {
             banner.classList.add('is-online');
             text.textContent = `🟢 Telão conectado (${count} ${count === 1 ? 'aba' : 'abas'}, ${audioCount} com áudio).`;
+        }
+
+        if (wasConnected !== state.liveConnected) {
+            updateSelectionBar();
+            updateVideoControlBar();
+            updateAudioControlBar();
+            updateActiveCardHighlight();
         }
     }
 
@@ -190,8 +201,16 @@ export function initMediaTab({ showToast, onContentChanged, onClearAll }) {
         const hasAudio = Boolean(audioState.audioName);
 
         panel.querySelectorAll('.video-controls-row .btn').forEach(btn => {
-            btn.disabled = !hasAudio;
+            if (btn.id === 'btn-audio-stop') {
+                btn.disabled = !hasAudio;
+            } else {
+                btn.disabled = !hasAudio || !state.liveConnected;
+            }
         });
+        const volSlider = document.getElementById('audio-volume');
+        const loopToggle = document.getElementById('audio-loop-toggle');
+        if (volSlider) volSlider.disabled = !hasAudio || !state.liveConnected;
+        if (loopToggle) loopToggle.disabled = !hasAudio || !state.liveConnected;
 
         if (hasAudio) {
             panel.classList.add('active');
@@ -344,7 +363,11 @@ export function initMediaTab({ showToast, onContentChanged, onClearAll }) {
         const isVideoLive = state.currentMain && state.currentMain.type === 'VIDEO' && Boolean(state.currentMain.content);
 
         panel.querySelectorAll('.video-controls-row .btn').forEach(btn => {
-            btn.disabled = !isVideoLive;
+            if (btn.id === 'btn-video-stop') {
+                btn.disabled = !isVideoLive;
+            } else {
+                btn.disabled = !isVideoLive || !state.liveConnected;
+            }
         });
 
         if (isVideoLive) {
@@ -399,7 +422,8 @@ export function initMediaTab({ showToast, onContentChanged, onClearAll }) {
             display.innerHTML = isAudio
                 ? `<span>Pronto para tocar no telão (/live):</span> <span class="selected-name">${escapeHtml(state.selectedItem.name)}</span>`
                 : `<span>Pronto para exibir:</span> <span class="selected-name">${escapeHtml(state.selectedItem.name)}</span>`;
-            goLiveBtn.disabled = false;
+            goLiveBtn.disabled = !state.liveConnected;
+            goLiveBtn.title = state.liveConnected ? '' : 'Abra uma aba /live para exibir mídias no telão.';
             goLiveBtn.innerHTML = isVideo
                 ? '▶ Dar o Play no Vídeo'
                 : (isAudio ? '🔊 Tocar Áudio no Telão' : '🖼️ Exibir Imagem no Telão');
@@ -464,11 +488,15 @@ export function initMediaTab({ showToast, onContentChanged, onClearAll }) {
             if (btn) {
                 if (isSelected) {
                     btn.className = 'btn btn-card-action btn-success';
+                    btn.disabled = !state.liveConnected;
+                    btn.title = state.liveConnected ? '' : 'Abra uma aba /live para exibir mídias no telão.';
                     btn.innerHTML = type === 'VIDEO'
                         ? '▶ Dar o Play'
                         : (type === 'AUDIO' ? '🔊 Tocar no Telão' : '🖼️ Exibir no Telão');
                 } else {
                     btn.className = 'btn btn-card-action btn-secondary';
+                    btn.disabled = false;
+                    btn.title = '';
                     btn.innerHTML = 'Selecionar';
                 }
             }
@@ -492,6 +520,10 @@ export function initMediaTab({ showToast, onContentChanged, onClearAll }) {
 
     async function triggerGoLive(item) {
         if (!item) return;
+        if (!state.liveConnected) {
+            showToast('⚠️ Nenhuma aba /live aberta. Abra o Telão antes de exibir mídias.');
+            return;
+        }
         try {
             if (item.type === 'AUDIO') {
                 await playRemoteAudio(item.name);
@@ -880,7 +912,7 @@ export function initMediaTab({ showToast, onContentChanged, onClearAll }) {
     const audioTrack = document.getElementById('audio-timer-track');
     if (audioTrack) {
         audioTrack.addEventListener('click', async e => {
-            if (!audioState.audioName || !audioState.duration) return;
+            if (!audioState.audioName || !audioState.duration || !state.liveConnected) return;
             const rect = audioTrack.getBoundingClientRect();
             const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
             const target = ratio * audioState.duration;

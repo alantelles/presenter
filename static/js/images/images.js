@@ -43,6 +43,7 @@ const state = {
     searchQuery: '',
     currentMain: null,
     selectedItem: null, // { name: string, type: 'IMAGE' | 'VIDEO' | 'AUDIO' }
+    liveConnected: false,
 };
 
 let toastTimeout = null;
@@ -64,6 +65,9 @@ function updateLiveConnectionBanner(liveState) {
 
     const count = Number(liveState.liveCount || 0);
     const audioCount = Number(liveState.liveAudioCount || 0);
+    const wasConnected = state.liveConnected;
+    state.liveConnected = count > 0;
+
     banner.style.display = 'flex';
     banner.classList.remove('is-offline', 'is-muted', 'is-online');
 
@@ -76,6 +80,13 @@ function updateLiveConnectionBanner(liveState) {
     } else {
         banner.classList.add('is-online');
         text.textContent = `🟢 Telão conectado (${count} ${count === 1 ? 'aba' : 'abas'}, ${audioCount} com áudio).`;
+    }
+
+    if (wasConnected !== state.liveConnected) {
+        updateSelectionBar();
+        updateVideoControlBar();
+        updateAudioControlBar();
+        updateActiveCardHighlight();
     }
 }
 
@@ -207,10 +218,14 @@ async function updateVideoControlBar() {
     const timerRow = document.getElementById('video-timer-row');
     const isVideoLive = state.currentMain && state.currentMain.type === 'VIDEO' && Boolean(state.currentMain.content);
 
-    // Desabilita os botões de controle se nenhum vídeo estiver rodando
+    // Desabilita os botões de controle se nenhum vídeo estiver rodando ou se não houver aba /live ativa
     const videoButtons = panel.querySelectorAll('.video-controls-row .btn');
     videoButtons.forEach(btn => {
-        btn.disabled = !isVideoLive;
+        if (btn.id === 'btn-video-stop') {
+            btn.disabled = !isVideoLive;
+        } else {
+            btn.disabled = !isVideoLive || !state.liveConnected;
+        }
     });
 
     if (isVideoLive) {
@@ -284,7 +299,8 @@ function updateSelectionBar() {
             ? `<span>Pronto para tocar no telão (/live):</span> <span class="selected-name">${escapeHtml(state.selectedItem.name)}</span>`
             : `<span>Pronto para exibir:</span> <span class="selected-name">${escapeHtml(state.selectedItem.name)}</span>`;
 
-        goLiveBtn.disabled = false;
+        goLiveBtn.disabled = !state.liveConnected;
+        goLiveBtn.title = state.liveConnected ? '' : 'Abra uma aba /live para exibir mídias no telão.';
         goLiveBtn.className = 'btn btn-primary';
         goLiveBtn.innerHTML = isVideo
             ? '▶ Dar o Play no Vídeo'
@@ -371,11 +387,15 @@ function updateActiveCardHighlight() {
             const isAudio = type === 'AUDIO';
             if (isSelected) {
                 cardActionBtn.className = 'btn btn-card-action btn-success';
+                cardActionBtn.disabled = !state.liveConnected;
+                cardActionBtn.title = state.liveConnected ? '' : 'Abra uma aba /live para exibir mídias no telão.';
                 cardActionBtn.innerHTML = isVideo
                     ? '▶ Dar o Play'
                     : (isAudio ? '🔊 Tocar Áudio' : '🖼️ Exibir no Telão');
             } else {
                 cardActionBtn.className = 'btn btn-card-action btn-secondary';
+                cardActionBtn.disabled = false;
+                cardActionBtn.title = '';
                 cardActionBtn.innerHTML = 'Selecionar';
             }
         }
@@ -618,6 +638,10 @@ function renderGallery() {
 
 async function triggerGoLive(item) {
     if (!item) return;
+    if (!state.liveConnected) {
+        showToast('⚠️ Nenhuma aba /live aberta. Abra o Telão antes de exibir mídias.');
+        return;
+    }
     if (item.type === 'AUDIO') {
         await playRemoteAudio(item.name);
         return;
@@ -1077,8 +1101,16 @@ function updateAudioControlBar() {
 
     const audioButtons = panel.querySelectorAll('.video-controls-row .btn');
     audioButtons.forEach(btn => {
-        btn.disabled = !hasAudio;
+        if (btn.id === 'btn-audio-stop') {
+            btn.disabled = !hasAudio;
+        } else {
+            btn.disabled = !hasAudio || !state.liveConnected;
+        }
     });
+    const volSlider = document.getElementById('audio-volume');
+    const loopToggle = document.getElementById('audio-loop-toggle');
+    if (volSlider) volSlider.disabled = !hasAudio || !state.liveConnected;
+    if (loopToggle) loopToggle.disabled = !hasAudio || !state.liveConnected;
 
     if (hasAudio) {
         panel.classList.add('active');
@@ -1192,7 +1224,7 @@ function setupRemoteAudioPlayer() {
 
     if (track) {
         track.addEventListener('click', async (e) => {
-            if (!audioState.audioName || !audioState.duration) return;
+            if (!audioState.audioName || !audioState.duration || !state.liveConnected) return;
             const rect = track.getBoundingClientRect();
             const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
             const target = ratio * audioState.duration;
